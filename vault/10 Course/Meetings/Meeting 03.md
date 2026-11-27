@@ -47,8 +47,9 @@ Full runs are therefore kept for the baseline and the final model; comparisons u
 
 **Protocol** (following the points from [[Meeting 02]]):
 - **Held-out selection:** all choices are made on the **val** split; the **test** split is used only for final numbers.
-- **Short proxy runs** (~100k steps) instead of full runs; one change at a time, 2 seeds; a change is kept only if the gain exceeds the seed-to-seed spread.
-- **Proxy check first:** baseline at proxy length with 3 seeds (noise level), and checkpoints of one full run to see whether early rankings predict final rankings.
+- **Short proxy runs** (~100k steps, ~10h) instead of full runs; one change at a time, 1 seed by default (extra seeds only for borderline results). Aim for changes large enough to be clearly better. *(updated after Simon's feedback)*
+- **Training cap:** no run goes past 200k steps for now.
+- **Proxy check first:** one long run (≤200k steps) with frequent checkpoints, kept as the baseline, to see whether early rankings predict final rankings. A 3-seed noise check is optional (only with idle time).
 - **Report performance against training time** (and sampling cost), not only final metrics.
 - **Extra metrics** beside FID / R-precision: physics (foot sliding, floating above the ground, jerk = sudden changes in acceleration) and a second text–motion model, TMR (Text-to-Motion Retrieval), which scores how well a motion matches its text. 
 
@@ -145,6 +146,16 @@ Final: one full-length run of the best configuration over the Christmas break, p
 
 **Overall:** the current plan is good; try it out first.
 
+## Follow-up feedback from Simon (2026-11-27, async)
+Raw: [[simon-feedback-after-meeting3]]
+- Metrics logged during training: approved ("nice, cool").
+- **Proxy run length ~10h:** fine.
+- **Seed noise level:** not important. Aim for changes large enough to be obviously better; measuring run-to-run noise (3-seed baseline) is optional, only if there is idle time.
+- **Training length cap:** don't train past **200k steps** for now.
+- **Keep the long training run** (checkpoints + logs) as the baseline.
+
+**Protocol changes:** drop the mandatory 3-seed noise check and the 2-seeds-per-change rule (1 seed by default; add seeds only for borderline results). All runs ≤ 200k steps.
+
 ## Decisions
 - Tier 0 is closed: keep APG as the default sampler and don't tune samplers further.
 - Tiers 1 and 2 are the main focus for the course. Tier 3 only once we have a good model.
@@ -152,10 +163,10 @@ Final: one full-length run of the best configuration over the Christmas break, p
 - Log training to Weights & Biases.
 
 ## Action items
-- [ ] Set up Weights & Biases logging
-- [ ] Do one full MDM run logged in W&B, with frequent checkpoints
+- [x] Set up Weights & Biases logging
+- [ ] Do one long MDM run logged in W&B (≤200k steps), with frequent checkpoints; **archive it as the baseline**
 - [ ] Check whether 100k-step proxy runs make sense (compare checkpoint rankings with the full run)
-- [ ] Add evaluation during training (cheap metrics at each checkpoint)
+- [x] Add evaluation during training (cheap metrics at each checkpoint)
 - [ ] Find how many samples FID needs (reliability vs. cost)
 - [ ] Check how well the evaluator agrees with human perception (paper numbers)
 - [ ] Write a script to run many configurations
