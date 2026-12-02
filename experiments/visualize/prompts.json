@@ -1,0 +1,23 @@
+{
+  "_doc": "Prompts for the checkpoint comparison. 'gt' = HumanML3D test motion id (its length is used, and it is shown as the reference); otherwise 'seconds' sets the length. 'probe' = what the prompt tests.",
+  "prompts": [
+    {"key": "jjack",     "gt": "004952", "text": "a person does a jumping jack in place.", "probe": "easy control (common action)"},
+    {"key": "ccw",       "gt": "000021", "text": "a person walks in a counterclockwise circle.", "probe": "direction of a path"},
+    {"key": "lefthand",  "gt": "007995", "text": "a person slowly waves with their left hand twice", "probe": "left/right + counting"},
+    {"key": "squat3",    "gt": "001781", "text": "a man squats deeply three times while raising both arms in the air as if holding a dumbell.", "probe": "counting"},
+    {"key": "sitstand",  "gt": "014043", "text": "a man takes one step back, sits down, then stands up and takes one step forward", "probe": "4-step sequence"},
+    {"key": "jumpover",  "gt": "003703", "text": "a person runs forward and jumps over something, then turns around and jumps back over it.", "probe": "long dynamic sequence"},
+    {"key": "crawl",     "gt": "003142", "text": "someone crawls across the floor then stands up.", "probe": "rare pose (on the floor)"},
+    {"key": "stairs",    "gt": "002246", "text": "a person walks up stairs turns left and walks back down stairs.", "probe": "implied scene geometry"},
+    {"key": "zombie",    "gt": "014222", "text": "a person walks like a zombie confused throughout a room with their arms up going in different directions", "probe": "style"},
+    {"key": "violin",    "gt": "013768", "text": "a person is playing the violin.", "probe": "fine upper-body action"},
+    {"key": "swim",      "gt": "011493", "text": "a person swims freestyle.", "probe": "rare action (2 test motions)"},
+    {"key": "kickpunch", "seconds": 5, "text": "a person kicks with their right leg and then punches with their left hand.", "probe": "left/right composition (not in test set)"},
+    {"key": "jump3walk", "seconds": 7, "text": "a person jumps three times, then turns left and walks away.", "probe": "counting + sequence"},
+    {"key": "cartwheel", "seconds": 4, "text": "a person does a cartwheel.", "probe": "rare acrobatics (0 test motions)"},
+    {"key": "backflip",  "seconds": 4, "text": "a person does a backflip.", "probe": "rare acrobatics"},
+    {"key": "sad",       "seconds": 6, "text": "a person walks slowly and sadly with their head down.", "probe": "style / emotion"},
+    {"key": "juggle",    "seconds": 6, "text": "a person walks forward while juggling.", "probe": "two simultaneous actions"},
+    {"key": "fig8",      "seconds": 9, "text": "a person jogs in a figure eight.", "probe": "complex path, long motion"}
+  ]
+}
