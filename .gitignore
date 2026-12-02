@@ -27,6 +27,8 @@ venv/
 *.npy
 *.npz
 *.mp4
+# ...except videos embedded in vault notes (small, needed to read the notes on other machines)
+!vault/99 Attachments/**/*.mp4
 
 # OS / editor
 .DS_Store
