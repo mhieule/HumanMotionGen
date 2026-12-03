@@ -30,6 +30,9 @@ import torch  # noqa: E402
 # scripts/check_attention_kernel.py); the math kernel is what MDM's original PyTorch 1.x used.
 torch.backends.cuda.enable_mem_efficient_sdp(False)
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'text_encoder'))
+from text_store import install  # noqa: E402
+install()  # adds --text_store (E005); without it MDM is unchanged
 import train.train_mdm as stock  # noqa: E402
 import train.training_loop as stock_loop  # noqa: E402
 from diffusion import logger  # noqa: E402

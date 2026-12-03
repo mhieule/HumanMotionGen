@@ -27,6 +27,9 @@ sys.path.insert(0, str(ROOT / 'experiments/tier0'))
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, '.')
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'text_encoder'))
+from text_store import install  # noqa: E402
+install()  # adds --text_store (E005); without it MDM is unchanged
 from data_loaders.humanml.scripts.motion_process import recover_from_ric  # noqa: E402
 from data_loaders.tensors import collate  # noqa: E402
 from utils.model_util import create_model_and_diffusion, load_model_wo_clip  # noqa: E402
@@ -103,7 +106,7 @@ def main():
             joints = recover_from_ric(torch.tensor(raw).float(), 22).numpy()
             for i, p in enumerate(prompts):
                 n = lengths[i]
-                out[f'{step}/{seed}/{p["key"]}'] = joints[i, :n]
+                out[f'{step}/{seed}/{p["key"]}'] = joints[i, :n].astype(np.float16)  # mm precision, halves the file
                 scores['samples'][f'{step}/{seed}/{p["key"]}'] = dict(tmr=float(sims[i]), **phys(joints[i, :n]))
             print(f'{step:>7} seed {seed}: TMR {sims.mean():.3f}', flush=True)
 

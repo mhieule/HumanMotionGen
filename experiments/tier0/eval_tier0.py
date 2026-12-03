@@ -43,6 +43,9 @@ sys.argv = [sys.argv[0]] + rest
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'text_encoder'))
+from text_store import install  # noqa: E402
+install()  # adds --text_store (E005); without it MDM is unchanged
 from utils.parser_util import evaluation_parser  # noqa: E402
 from utils.fixseed import fixseed  # noqa: E402
 from utils import dist_util  # noqa: E402
