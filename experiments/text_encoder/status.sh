@@ -27,9 +27,13 @@ if not b:
 last = b[-1]; steps = 200_000
 recent = b[-20:]
 la = [a[r['step']]['loss'] for r in recent if r['step'] in a]
-eta_h = (steps - last['step']) / max(last['steps_per_sec'], 1e-6) / 3600
+import datetime as dt
+t = lambda r: dt.datetime.strptime(r['time'], '%Y-%m-%d %H:%M:%S')
+ref = next((r for r in b if (t(last) - t(r)).total_seconds() <= 3 * 3600), b[0])  # last ~3 h, evaluations included
+rate = (last['step'] - ref['step']) / max((t(last) - t(ref)).total_seconds(), 1) if last is not ref else last['steps_per_sec']
+eta_h = (steps - last['step']) / max(rate, 1e-6) / 3600
 print(f"-- training: step {last['step']:,}/{steps:,} ({last['step'] / steps:.0%}) at {last['time']}, "
-      f"{last['steps_per_sec']:.2f} steps/s, ETA {eta_h:.1f} h" + (', eval running' if last.get('eval_running') else ''))
+      f"{last['steps_per_sec']:.2f} steps/s now, {rate:.2f} steps/s over the last 3 h, ETA {eta_h:.1f} h (finish ~{(t(last) + dt.timedelta(hours=eta_h)):%H:%M})" + (', eval running' if last.get('eval_running') else ''))
 if la:
     lb = [r['loss'] for r in recent]
     print(f"   loss (mean of last {len(lb)} logs): E005 {sum(lb) / len(lb):.4f}  vs  E003 at the same steps {sum(la) / len(la):.4f}")
