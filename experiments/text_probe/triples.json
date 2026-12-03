@@ -1,0 +1,71 @@
+{
+  "_doc": "Minimal-pair triples [anchor, paraphrase (same meaning, other words), contrast (one concept flipped, mostly same words)]. An encoder passes a triple if cos(anchor, paraphrase) > cos(anchor, contrast). 'body part' is an easy control category.",
+  "left/right": [
+    ["a person kicks with their right leg.", "someone does a kick using the right foot.", "a person kicks with their left leg."],
+    ["a person waves with their left hand.", "someone raises the left arm and waves.", "a person waves with their right hand."],
+    ["a person steps to the left.", "someone takes a sidestep toward the left.", "a person steps to the right."],
+    ["a person turns right and walks away.", "someone makes a right turn and then walks off.", "a person turns left and walks away."],
+    ["a person balances on their left foot.", "someone stands on the left leg only, keeping balance.", "a person balances on their right foot."],
+    ["a person punches with their right fist.", "someone throws a punch using the right arm.", "a person punches with their left fist."],
+    ["a person hops on the right leg.", "someone jumps repeatedly on the right foot.", "a person hops on the left leg."],
+    ["a person raises their left knee.", "someone lifts the left knee up.", "a person raises their right knee."],
+    ["a person throws a ball with the left hand.", "someone tosses something using the left arm.", "a person throws a ball with the right hand."],
+    ["a person scratches their head with the right hand.", "someone uses the right hand to scratch the head.", "a person scratches their head with the left hand."]
+  ],
+  "counting": [
+    ["a person jumps three times.", "someone hops up and down three times.", "a person jumps once."],
+    ["a person squats twice.", "someone does two squats.", "a person squats five times."],
+    ["a person claps once.", "someone gives a single clap.", "a person claps four times."],
+    ["a person takes two steps forward.", "someone walks forward two steps.", "a person takes six steps forward."],
+    ["a person spins around twice.", "someone turns in a full circle two times.", "a person spins around once."],
+    ["a person waves three times.", "someone waves their hand three times.", "a person waves once."],
+    ["a person does one jumping jack.", "someone performs a single jumping jack.", "a person does four jumping jacks."],
+    ["a person kicks twice.", "someone does two kicks.", "a person kicks three times."],
+    ["a person bows once.", "someone does a single bow.", "a person bows three times."],
+    ["a person nods four times.", "someone nods the head four times.", "a person nods twice."]
+  ],
+  "order": [
+    ["a person sits down and then stands up.", "someone takes a seat, after that gets back up.", "a person stands up and then sits down."],
+    ["a person walks forward and then jumps.", "someone moves forward a few steps before jumping.", "a person jumps and then walks forward."],
+    ["a person crawls and then stands up.", "someone crawls on the floor, then rises to their feet.", "a person stands up and then crawls."],
+    ["a person runs and then stops to wave.", "someone jogs, stops, and then waves.", "a person waves and then runs."],
+    ["a person kicks and then punches.", "someone throws a kick followed by a punch.", "a person punches and then kicks."],
+    ["a person climbs up the stairs and then walks down.", "someone goes up the steps and afterwards comes back down.", "a person walks down the stairs and then climbs up."],
+    ["a person bends down to pick something up and then throws it.", "someone picks an object off the floor before throwing it.", "a person throws something and then bends down to pick something up."],
+    ["a person jumps and then turns around.", "someone does a jump, followed by turning around.", "a person turns around and then jumps."],
+    ["a person lies down and then rolls over.", "someone gets on the ground, after that rolls over.", "a person rolls over and then lies down."],
+    ["a person walks backward and then forward.", "someone steps back first, then moves forward.", "a person walks forward and then backward."]
+  ],
+  "direction": [
+    ["a person walks in a counterclockwise circle.", "someone walks around in a circle, turning anticlockwise.", "a person walks in a clockwise circle."],
+    ["a person walks forward.", "someone moves ahead with normal steps.", "a person walks backward."],
+    ["a person walks up the stairs.", "someone climbs a staircase.", "a person walks down the stairs."],
+    ["a person raises both arms up.", "someone lifts both hands above the head.", "a person lowers both arms down."],
+    ["a person leans forward.", "someone bends the upper body to the front.", "a person leans backward."],
+    ["a person jumps forward.", "someone leaps ahead.", "a person jumps backward."],
+    ["a person looks up.", "someone tilts the head upward.", "a person looks down."],
+    ["a person turns clockwise.", "someone rotates in a clockwise direction.", "a person turns counterclockwise."],
+    ["a person pushes something away.", "someone shoves an object forward.", "a person pulls something toward themselves."],
+    ["a person sits down.", "someone takes a seat.", "a person stands up."]
+  ],
+  "speed": [
+    ["a person walks slowly.", "someone strolls at a slow pace.", "a person walks quickly."],
+    ["a person runs fast.", "someone sprints at high speed.", "a person runs slowly."],
+    ["a person waves slowly.", "someone gently waves at a slow pace.", "a person waves quickly."],
+    ["a person dances energetically.", "someone dances with a lot of energy.", "a person dances lazily."],
+    ["a person jogs slowly in place.", "someone jogs on the spot at a slow pace.", "a person jogs quickly in place."],
+    ["a person spins quickly.", "someone turns around fast.", "a person spins slowly."],
+    ["a person sits down carefully.", "someone slowly and carefully takes a seat.", "a person sits down abruptly."],
+    ["a person punches quickly.", "someone throws fast punches.", "a person punches slowly."]
+  ],
+  "body part (control)": [
+    ["a person kicks with their leg.", "someone does a kick with the foot.", "a person punches with their arm."],
+    ["a person raises their arms.", "someone lifts both hands up.", "a person raises their legs."],
+    ["a person waves with the hand.", "someone waves using the hand.", "a person shakes their head."],
+    ["a person stretches their arms.", "someone extends both arms in a stretch.", "a person stretches their legs."],
+    ["a person touches their toes.", "someone bends to reach the toes.", "a person touches their head."],
+    ["a person rotates their shoulders.", "someone circles the shoulders.", "a person rotates their hips."],
+    ["a person scratches their head.", "someone rubs the top of the head.", "a person scratches their knee."],
+    ["a person claps hands.", "someone claps both hands together.", "a person stomps feet."]
+  ]
+}
