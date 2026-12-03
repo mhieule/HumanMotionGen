@@ -27,3 +27,4 @@ tags: [experiments, index]
 | E002 | Sampler only: APG + best-of-4 (TMR verifier) | 0.374 | 0.805 | 2.977 | 9.77 | 50 ×4 | ⚠️ 4.6× cost; R@3 above real data → verifier/evaluator overlap |
 | E002 | Sampler only: interval CFG (steps 8–49) | 0.593 | 0.752 | 3.343 | 9.84 | 50 | ❌ no gain |
 | E003 | MDM-50 baseline, released recipe, 750k steps (running since 2026-11-14) | | | | | 50 | 🔄 learning curves + proxy length; found faulty attention kernel on the lab PC |
+| [[E005 - Qwen text encoder\|E005]] | Text vector: Qwen3-Embedding-4B (PCA-512) instead of CLIP, 200k steps vs E003 at 200k (running since 2026-12-03) | | | | | 50 | 🔄 |
