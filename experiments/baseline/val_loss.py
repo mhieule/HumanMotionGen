@@ -32,6 +32,9 @@ sys.argv = [sys.argv[0]] + rest
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'text_encoder'))
+from text_store import install  # noqa: E402
+install()  # adds --text_store (E005); without it MDM is unchanged
 from utils.fixseed import fixseed  # noqa: E402
 
 # PyTorch's memory-efficient attention kernel is wrong on the lab PC's GPU (see
