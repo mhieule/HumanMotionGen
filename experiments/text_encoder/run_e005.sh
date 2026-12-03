@@ -39,8 +39,9 @@ want() { [[ " $sessions " == *" $1 "* ]]; }
 mkdir -p "$mdm/$run/eval"
 cd "$mdm"
 if ! ls $run/model*.pt >/dev/null 2>&1; then   # fresh start: keep the code and store manifest this run started with
-    mkdir -p $run/code_snapshot
-    cp "$base"/*.py "$base"/*.sh "$root/experiments/tier0"/*.py "$here"/*.py "$here"/*.sh $run/code_snapshot/
+    rm -rf $run/code_snapshot && mkdir -p $run/code_snapshot/text_encoder
+    cp "$base"/*.py "$base"/*.sh "$root/experiments/tier0"/*.py $run/code_snapshot/
+    cp "$here"/*.py "$here"/*.sh $run/code_snapshot/text_encoder/
     cp $store/manifest.json $run/code_snapshot/text_store_manifest.json
     git -C "$root" rev-parse HEAD > $run/code_snapshot/commit.txt
 fi
