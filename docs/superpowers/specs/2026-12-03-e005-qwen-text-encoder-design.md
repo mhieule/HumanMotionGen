@@ -103,7 +103,7 @@ One function, `install()`, called at the top of every entry script before argume
 
 **Window:** checkpoints 170k, 180k, 190k, 200k averaged (single checkpoints move ~±10% in FID).
 
-**Metrics:** FID, R@1/R@3, MM-Dist, Diversity, TMR sim, foot sliding (benchmark); the 14 qualitative checks and TMR sim on the 18 prompts with seeds 0–9 at 25k-step checkpoints to 200k (same prompts and seeds as E003's `vis_all`, so the comparison is paired).
+**Metrics:** FID, R@1/R@3, MM-Dist, Diversity, TMR sim, foot sliding (benchmark); the 13 qualitative checks and TMR sim on the 18 prompts with seeds 0–9 at 25k-step checkpoints to 200k (same prompts and seeds as E003's `vis_all`, so the comparison is paired).
 
 **Predictions:**
 - Left/right kick check: up clearly (E003 ~40% at 175–225k).

@@ -7,7 +7,7 @@
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-py=.venv/bin/python
+py=$root/baselines/mdm/.venv/bin/python
 a=save/E003_mdm50_baseline
 b=save/E005_qwen4b_text
 echo "$(date '+%F %T') after_run: start"

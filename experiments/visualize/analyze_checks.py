@@ -115,7 +115,7 @@ def plot(path, steps, passed, pooled, tmr_all, checked, texts, keys, proxy, fina
     fig, axs = plt.subplots(nr, nc, figsize=(3.2 * nc, 2.3 * nr), dpi=110, sharex=True)
     fig.patch.set_facecolor(SURFACE)
     axs = axs.ravel()
-    panels = [('All 14 checks pooled — pass rate', pooled.mean((0, 2)), 'rate', len(checked) * n_seeds),
+    panels = [(f'All {len(checked)} checks pooled — pass rate', pooled.mean((0, 2)), 'rate', len(checked) * n_seeds),
               ('All 18 prompts — mean TMR sim', tmr_all.mean((0, 2)), 'tmr', None)] + \
              [(texts[keys.index(k)], passed[k].mean(1), 'rate', n_seeds) for k in checked]
     for ax, (title, y, kind, n_s) in zip(axs, panels):
