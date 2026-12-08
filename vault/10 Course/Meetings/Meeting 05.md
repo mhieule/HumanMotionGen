@@ -318,11 +318,41 @@ Val split, EMA weights, CFG 2.5, 1000 motions × 3 reps:
 - Next for text: all 2560 dimensions (wider text layer), or per-word features / cross-attention for order (sit, then stand), which no single vector encodes?
 
 ## Notes
+Feedback from Simon (raw notes: [[00 Inbox/processed/meeting5-actual-meeting]]).
+
+**Evaluation**
+- Expand the deterministic joint checks (cheap to compute), run them regularly and use them as an eval to judge training. Add new checks when runs can't be told apart except by eye.
+- Integrate the checks into training/eval, possibly replacing part of the current FID eval: checks every X steps, FID every Y steps (Y > X) to save compute.
+- Watch clip length: are there enough frames for the motion (e.g. 3 jumps)? Take care when evaluating.
+- After 200k: analyse how metric gains map to perceived quality (e.g. +10% TMR → how much better by eye). The final call is by eye, but metrics should guide.
+
+**Data / captions**
+- Bad captions mean we can't trust the model. Look at how HumanML3D captions were created and check a few examples by hand; decide whether re-captioning is needed.
+
+**Text encoder**
+- New encoder: judge whether it behaves similarly (to CLIP) apart from the intended gain.
+- Qwen may help even more with longer / more detailed prompts (handles more text than CLIP).
+
+**Compute**
+- Compute is the bottleneck since we try many ideas: check GPU utilisation for bottlenecks and measure what % of training time goes to eval.
+
+**Direction**
+- Research + engineering style for now; can extend to new ideas: new conditioning (start frame, object, scene with physics), efficiency, autoregressive (ordering, long sequences), autoregressive diffusion, diffusion forcing (autoregressive for long, diffusion for short).
 
 ## Decisions
+- Run E005 to 200k.
+- Screening budget: promising runs go to ~400k, not-so-promising ones stop before 200k. Full-length training is reserved for later; 200k for now.
 
 ## Action items
-- [ ]
+- [ ] Finish E005 to 200k, then the metric-vs-perception analysis
+- [ ] Integrate joint checks into training eval (checks every X steps, FID every Y); expand the check set
+- [ ] Check clip lengths vs motions in the checks (enough frames?)
+- [ ] Inspect HumanML3D caption creation + a few examples by hand → re-caption?
+- [ ] Double-check Qwen: one embedding per text or per token (matters for cross-attention)
+- [ ] Next text runs: full 2560-D; same approach with a linear projection instead of PCA
+- [ ] Read up on MMDiT (multi-modality in one model)
+- [ ] Later: other motion representations; newer transformer architectures from image diffusion (reuse layers/sizes); flow matching vs diffusion
+- [ ] Profile GPU utilisation; measure % of training time spent on eval
 
 ---
 *Reproduce section 2:* the same sampler with `--steps $(seq 25000 25000 750000) --seeds 0 1 2 3 4 5 6 7 8 9 --out save/E003_mdm50_baseline/vis_all` (≈ 30 min), then `experiments/visualize/analyze_checks.py --dir mdm_assets/save/E003_mdm50_baseline/vis_all --plot <png>`; checks in `experiments/visualize/checks.py`.
