@@ -144,7 +144,7 @@ Mean TMR sim over all 18 prompts × 2 seeds: 25k 0.25 · 50k 0.53 · 100k 0.61 �
 
 ## 2. Is 200k steps enough? Every 25k checkpoint, 10 samples per prompt
 
-**Setup.** The same 18 prompts, now sampled from **all 30 checkpoints** (25k, 50k, … 750k; EMA, CFG 2.5) with **10 seeds each**. Same noise per seed at every checkpoint. Each prompt that has a measurable point gets an automatic **pass/fail check** on the joints (e.g. "turns ≥ 180° counterclockwise", "ends standing after being on the floor", "the right ankle rises, not the left"). Every check passes on the prompt's own GT motion. 14 prompts have a check; violin, sad walk, juggling, figure eight and jump-over have none (no reliable measurement), so they count through TMR sim only.
+**Setup.** The same 18 prompts, now sampled from **all 30 checkpoints** (25k, 50k, … 750k; EMA, CFG 2.5) with **10 seeds each**. Same noise per seed at every checkpoint. Each prompt that has a measurable point gets an automatic **pass/fail check** on the joints (e.g. "turns ≥ 180° counterclockwise", "ends standing after being on the floor", "the right ankle rises, not the left"). Every check passes on the prompt's own GT motion. 13 prompts have a check; violin, sad walk, juggling, figure eight and jump-over have none (no reliable measurement), so they count through TMR sim only.
 
 ![[99 Attachments/meeting05/checks_over_training.png]]
 
