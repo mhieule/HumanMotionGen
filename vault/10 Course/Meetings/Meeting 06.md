@@ -1,0 +1,239 @@
+---
+tags: [meeting]
+date:
+course: Practical Course
+with: Simon Giebenhain
+---
+# Meeting 06: per-word text features (E005b)
+
+**Abbreviations:**
+- **E003** = CLIP baseline (one CLIP vector per caption).
+- **E005** = one Qwen3-Embedding-4B vector per caption.
+- **E005b** = E005 + Qwen's per-word features.
+- All runs: 200k steps, same seed / data order / starting weights, val split, EMA weights, CFG 2.5, unless noted.
+- **TMR sim** = text–motion similarity from TMR. TMR shares training data with the evaluator, so treat it as a hint.
+
+> [!summary] TL;DR
+> 1. **E005 final (Qwen vector vs CLIP):** better on every text metric and on FID at 200k; kick with the right leg 35% → 65%. Order ("sit, then stand") and counting unchanged, as predicted.
+> 2. **Qwen does give per-word features**, and they carry the order information that the single vector loses. **E005b** feeds them into MDM's existing encoder as extra tokens. That costs +1.7% parameters and ~20% per step.
+> 3. **E005b beats E005 again:** FID 0.50 → **0.37**, R@3 0.818 → **0.836**, TMR 0.522 → **0.547** (all beyond the 95% CI; the test split agrees).
+> 4. **Order prompts** (new: 12 two-step prompts with automatic checks): pooled pass rate 33% (E003) → 38% (E005) → **59%** (E005b). Caveat: only 2 of the 12 checks are validated on real motions.
+> 5. **Not fixed:** counting (3 squats: 0% in every run), sit-*and*-stand-up again, and a small but steady **increase in foot sliding** with each text upgrade.
+
+## Agenda
+1. Status since Meeting 05 (E005 final, action items)
+2. Per-word features from Qwen → E005b design
+3. E005b results: benchmark
+4. E005b results: order prompts + videos
+5. Questions / plan
+
+---
+
+## 1. Since Meeting 05
+
+**E005 final, 170k–200k window vs E003:**
+
+| | E003 CLIP | E005 Qwen vector | Δ [95% CI] |
+|---|---|---|---|
+| FID ↓ | 0.691 | 0.501 | −0.19 [−0.22, −0.16] |
+| R@3 ↑ | 0.768 | 0.818 | +0.05 [+0.04, +0.06] |
+| TMR sim ↑ | 0.446 | 0.522 | +0.08 [+0.07, +0.08] |
+| Foot slide cm/s ↓ | 7.02 | 7.21 | +0.19 [+0.08, +0.29] **worse** |
+
+![[99 Attachments/meeting05/e005_checks_vs_e003.png]]
+
+**Prompt checks, E003 → E005** (20 samples each, same noise):
+- **Better:**
+  - CCW circle 30% → 85%
+  - Crawl, then stand up 10% → 70%
+  - Stairs up and down 40% → 100%
+  - **Kick with the right leg 35% → 65%**
+- **Unchanged:**
+  - 3 squats 0% → 0%
+  - 3 jumps 25% → 30%
+  - Sit down, then stand up 10% → 15% (this was predicted: the probe showed order is not in any single vector)
+- **Worse:** jumping jack 75% → 20%.
+
+**Action items from Meeting 05:**
+- [x] Finish E005 to 200k
+- [ ] Metric-vs-perception analysis: still open
+- [x] Does Qwen give one embedding per text or per word? **Per word** → E005b (section 2)
+- [~] Expand the joint checks: **+12 order checks** (section 4). They are not in the training eval yet.
+- [~] Clip length: the order prompts use 9.8 s (196 frames). The 18-prompt set has not been re-checked.
+- [~] GPU / eval cost, measured on E005b:
+  - Training alone: 5.4 steps/s. Averaged over the whole run, with evaluation sharing the GPU: 3.1 steps/s.
+  - So **evaluation takes ~40% of the GPU time** during training, plus ~2 h after it (90 min of that is the test split).
+  - Wall time: 17.7 h for E005b, 14.1 h for E005.
+- [ ] HumanML3D caption audit, full 2560-D text vector, MMDiT reading, flow matching: not started
+
+## 2. Per-word features → E005b
+
+**Is the information there?** Qwen3-Embedding-4B is a decoder. Its sentence vector is the hidden state of the last token, but every word piece also has its own 2560-D hidden state, available from each of 37 layers.
+- Captions are 16.5 tokens on average (median 14).
+- 0.14% are longer than 64 tokens; for those we keep the last 64.
+
+**Design: one change against E005.**
+```
+E005 : [ cond ]                         [ frame_1 … frame_196 ]
+E005b: [ cond ] [ word_1 … word_T ]     [ frame_1 … frame_196 ]     (same 8-layer encoder, self-attention)
+cond = timestep + pooled Qwen vector (exactly as E005)
+word_i = Linear_new( PCA512( Qwen last layer, token i ) ) + learned position_i + type vector
+```
+- **Word features:** last layer, PCA to 512 dimensions, fitted on 739k training tokens (keeps 87.7% of the variance), scaled to CLIP's length like E005.
+- **Masking:**
+  - Padded word slots are masked.
+  - With CFG's 10% text dropout, all word tokens are masked too, so the unconditional model is exactly E005's. Verified: the outputs for two different captions differ by 1e-6.
+- **Checked before the run (8/8):**
+  - With the tokens switched off, training is **bit-identical** to E005.
+  - Same starting weights: the new layers are drawn from their own seed.
+  - E005 and E005b checkpoints refuse to load into each other.
+- **Cost:** +296k parameters (+1.7%), −20% steps/s (longer attention sequence).
+- **Decisions:**
+  - D1: tokens go into the existing encoder, not a new cross-attention.
+  - D2: keep the pooled vector as the cond token.
+  - D3: use the last layer.
+  - D4: PCA-512 as in E005.
+  - D5: no pre-tests.
+- **Decision rule, written before the run:** keep the token path if the pooled order checks improve beyond their CI and neither FID nor R@3 is worse beyond its CI. → **met**
+- Spec: `docs/superpowers/specs/2026-12-09-e005b-qwen-token-text-design.md` · full results: `experiments/text_tokens/RESULTS.md`
+
+## 3. E005b: benchmark
+
+![[99 Attachments/meeting06/e005b_vs_e005.png]]
+
+**170k–200k window** (4 checkpoints × 3 reps). The CI is for Δ E005b − E005:
+
+| | E003 CLIP | E005 Qwen vector | **E005b + tokens** | Δ E005b − E005 [95% CI] |
+|---|---|---|---|---|
+| FID ↓ | 0.691 | 0.501 | **0.374** | −0.127 [−0.154, −0.100] |
+| R@1 ↑ | 0.475 | 0.528 | 0.535 | +0.007 [−0.003, +0.017] ≈ |
+| R@3 ↑ | 0.768 | 0.818 | **0.836** | +0.018 [+0.011, +0.024] |
+| MM-Dist ↓ | 3.149 | 2.895 | **2.781** | −0.114 [−0.137, −0.090] |
+| Diversity | 10.56 | 10.51 | 10.42 | −0.10 [−0.20, +0.01] ≈ |
+| TMR sim ↑ | 0.446 | 0.522 | **0.547** | +0.025 [+0.021, +0.029] |
+| Foot slide cm/s ↓ | 7.02 | 7.21 | 7.28 | +0.08 [−0.02, +0.17] ≈ |
+
+**Test split, 200k** (20 reps):
+- FID 0.752 → 0.524 → **0.420**
+- R@1 0.471 → 0.525 → **0.545**
+- R@3 0.772 → 0.822 → **0.835**
+- Foot slide 7.09 → 7.35 → **7.50** (E005b − E005: +0.15 [+0.06, +0.24], **worse**)
+
+**Takeaways**
+- **Ahead from the first checkpoint on:** E005b leads on FID, R@3 and TMR at every checkpoint from 5k, unlike E005, which started slower.
+- **About 2× faster to the same level:** E005b reaches E005's 200k FID (0.47) at ~85k steps.
+- **The gain is in what the model does with the text, not in fitting the data:** the held-out denoising loss is the same (0.0745 vs 0.0753).
+- **Secondary settings:**
+  - **Raw weights:** FID about equal (0.51 vs 0.53), R@3 and TMR better. The FID gain shows only with EMA.
+  - **APG sampler:** FID 0.39 → 0.27, but foot sliding +0.8 cm/s.
+
+## 4. E005b: order prompts
+
+**New check set:** 12 prompts of the form "A, then B", with the mirrored "B, then A" for each. An automatic check on the joints asks whether event A happens before event B; the checks used are listed in the table below.
+- 9.8 s clips, seeds 0–9 at 175k and 200k: 20 samples per run, same noise in all three runs.
+- **Validation:** each check was run on real HumanML3D motions whose captions describe the two events in a given order. A good check passes when the caption's order matches its own and fails when it is the reverse.
+  - Only **walk → sit** (95% / 0%) and **jump → walk** (86% / 5%) pass this.
+  - The other checks have too few matching motions, or detect events poorly (walk/run speed, arm raises).
+
+![[99 Attachments/meeting06/order_checks.png]]
+
+| Prompt | Check | E003 | E005 | E005b |
+|---|---|---|---|---|
+| walk, then sit ✓ | walking before sitting | 100% | 100% | 100% |
+| jump in place, then walk ✓ | jumps before walking | 15% | 5% | **50%** |
+| walk, then jump | walking before jumps | 15% | 10% | 0% |
+| sit down, then stand up and walk | sitting before walking | 0% | 60% | **100%** |
+| wave (right hand), then walk | arm at/above shoulder before walking | 0% | 5% | **80%** |
+| walk, then wave | walking before arm up | 95% | 80% | 95% |
+| turn right, then left | right turn ≥ 45° first | 30% | 40% | **90%** |
+| turn left, then right | left turn ≥ 45° first | 40% | 25% | 50% |
+| raise L arm, then R arm | L arm up first | 5% | 25% | 10% |
+| raise R arm, then L arm | R arm up first | 30% | 10% | 25% |
+| walk, then run | speeds up ≥ 1.3× | 0% | 0% | 5% |
+| run, then walk | slows down ≥ 1.3× | 65% | 100% | 100% |
+| **all 12 pooled** | | 33% | 38% | **59%** (Δ vs E005 +20 [+12, +29]) |
+
+✓ = check validated on real motions (see above).
+
+**What the old models do instead: often only one of the two actions.** Pelvis distance from start to end, in % of samples that move > 1 m:
+- **"Jump, then walk":** E003 45%, E005 50%, **E005b 95%**. The single-vector models mostly jump in place and never walk off.
+- **"Sit, then stand up and walk":** E003 10%, E005 90%, E005b 100%.
+- **"Wave, then walk":** E005 walks in every sample but waves *while* walking (see the video). E005b waves first, then walks.
+
+### Videos (200k; columns E003 / E005 / E005b, rows = seeds 0–3; title green ✓ / red ✗ = automatic check)
+Skeleton colours: left = blue, right = red. Orange line = pelvis path, green dot = start.
+
+#### "a person jumps up and down in place, then walks forward." (validated check)
+![[99 Attachments/meeting06/runs_jump_walk.mp4]]
+
+#### "a person waves with their right hand, then walks forward."
+![[99 Attachments/meeting06/runs_wave_walk.mp4]]
+
+#### "a person turns right, then turns left."
+![[99 Attachments/meeting06/runs_right_left.mp4]]
+
+#### "a person sits down, then stands up and walks forward."
+![[99 Attachments/meeting06/runs_sit_walk.mp4]]
+
+#### Reverse orders (should not get worse)
+![[99 Attachments/meeting06/runs_walk_wave.mp4]]
+![[99 Attachments/meeting06/runs_walk_jump.mp4]]
+
+**18-prompt set, E005 → E005b** (20 samples each):
+- **Better:**
+  - Crawl, then stand up: 70% → 100% (Δ +30 [+10, +50])
+  - CCW circle: 85% → 100%
+  - Kick with the right leg: 65% → 85% (CI includes 0)
+  - TMR sim: juggling 0.32 → 0.55, jump-over 0.66 → 0.80
+- **Not better:**
+  - 3 squats: 0% → 0%
+  - 3 jumps: 30% → 20%
+  - Sit down, then stand up again: 15% → 10%
+  - Jumping jack: 20% → 20% (the regression from E005 stays)
+
+#### "a person kicks with their right leg and then punches with their left hand."
+![[99 Attachments/meeting06/runs_kickpunch.mp4]]
+
+#### "a person walks forward while juggling."
+![[99 Attachments/meeting06/runs_juggle.mp4]]
+
+### Caveats
+- **One seed per run.** The paired noise makes the comparison sharper, but it isn't a second training run.
+- **Only 2 order checks are validated.** On those two:
+  - walk → sit is at the ceiling (100%) for all three runs.
+  - jump → walk carries the evidence: 5% → 50%.
+  - The largest gains (wave → walk, turn R → L) come from unvalidated checks. The videos support them, but they aren't proven.
+- **Not every order got better:** walk → jump 10% → 0%, and L arm → R arm 25% → 10% (both within noise).
+- **Foot sliding** rises with each text upgrade (test: 7.09 → 7.35 → 7.50 cm/s).
+- **Training randomness isn't paired with E005 after step 0:** the longer sequence changes the noise and dropout draws. Data order and starting weights are paired.
+
+## 5. Questions for Simon
+- **New default:** is E005b (Qwen vector + word tokens) the new default text conditioning for the next Tier 1 runs? Or do we first compare it with cross-attention / MMDiT-style joint attention?
+- **Screening rule:** by the Meeting 05 rule, E005b counts as "promising". Continue it to 400k (E003 has a 400k reference; E005 doesn't), or run a second seed at 200k first?
+- **Order checks:** worth building a properly validated order set from HumanML3D's two-event captions, and making it part of the regular eval?
+- **Foot sliding:** small but steady increase with each text upgrade. Tackle it now (e.g. a foot-contact loss) or later?
+- **Ablations worth the GPU time?**
+  - Tokens only, no pooled cond vector (D2).
+  - A middle layer instead of the last (D3).
+  - All 2560 dimensions.
+- **Counting** (3 squats) is still 0% in every run, and neither encoder nor training length helps. Is the clip length the limit, the data (how many "three times" captions are there?), or something else?
+
+## Plan for the next 1–2 weeks (proposal)
+1. Decide the default text path: E005b, unless Simon prefers a cross-attention comparison first.
+2. Joint checks every X steps in the training eval, FID every Y steps. This cuts the ~40% evaluation overhead.
+3. HumanML3D caption audit; count the order and counting captions.
+4. Next Tier 1 run on top of the new default.
+
+## Notes
+
+## Decisions
+
+## Action items
+- [ ] 
+
+---
+*Reproduce:*
+- `experiments/text_tokens/run_e005b.sh` (training + evaluation + post-run steps)
+- `experiments/text_tokens/compare.py` → `RESULTS.md`
+- Figures: `experiments/text_tokens/meeting_figures.py`
+- Videos: `experiments/text_tokens/render_runs.py --set order --keys jump_walk wave_walk right_left sit_walk walk_wave walk_jump` and `--set vis_all --keys kickpunch juggle`
