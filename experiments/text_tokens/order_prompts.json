@@ -1,0 +1,17 @@
+{
+ "_doc": "E005b order prompts (spec section 4): six pairs, each in both orders, 9.8 s (196 frames, the maximum) so two actions fit. Checks: experiments/text_tokens/order_checks.py (same keys). Written 2026-12-09, before any E005b result.",
+ "prompts": [
+  {"key": "walk_sit", "seconds": 9.8, "text": "a person walks forward, then sits down."},
+  {"key": "sit_walk", "seconds": 9.8, "text": "a person sits down, then stands up and walks forward."},
+  {"key": "jump_walk", "seconds": 9.8, "text": "a person jumps up and down in place, then walks forward."},
+  {"key": "walk_jump", "seconds": 9.8, "text": "a person walks forward, then jumps up and down in place."},
+  {"key": "walk_run", "seconds": 9.8, "text": "a person walks forward, then starts running."},
+  {"key": "run_walk", "seconds": 9.8, "text": "a person runs forward, then slows down to a walk."},
+  {"key": "larm_rarm", "seconds": 9.8, "text": "a person raises their left arm above their head, then raises their right arm above their head."},
+  {"key": "rarm_larm", "seconds": 9.8, "text": "a person raises their right arm above their head, then raises their left arm above their head."},
+  {"key": "wave_walk", "seconds": 9.8, "text": "a person waves with their right hand, then walks forward."},
+  {"key": "walk_wave", "seconds": 9.8, "text": "a person walks forward, then waves with their right hand."},
+  {"key": "left_right", "seconds": 9.8, "text": "a person turns left, then turns right."},
+  {"key": "right_left", "seconds": 9.8, "text": "a person turns right, then turns left."}
+ ]
+}

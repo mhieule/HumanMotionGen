@@ -29,7 +29,7 @@ sys.path.insert(0, '.')
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'text_encoder'))
 from text_store import install  # noqa: E402
-install()  # adds --text_store (E005); without it MDM is unchanged
+install(allow_extras=True)  # adds --text_store (E005) and --text_tokens (E005b); extras = prompts added after the stores were built
 from data_loaders.humanml.scripts.motion_process import recover_from_ric  # noqa: E402
 from data_loaders.tensors import collate  # noqa: E402
 from utils.model_util import create_model_and_diffusion, load_model_wo_clip  # noqa: E402

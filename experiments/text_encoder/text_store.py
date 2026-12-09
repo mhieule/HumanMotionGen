@@ -83,6 +83,7 @@ def install(allow_extras=False):
     global _installed, _allow_extras
     _allow_extras = allow_extras
     if _installed:
+        _install_tokens(allow_extras)
         return
     import utils.parser_util as parser_util
     import utils.model_util as model_util
@@ -125,3 +126,14 @@ def install(allow_extras=False):
 
     MDM.__init__ = __init__
     _installed = True
+    _install_tokens(allow_extras)
+
+
+def _install_tokens(allow_extras):
+    """E005b: also add --text_tokens (experiments/text_tokens/text_tokens.py); off by default."""
+    import sys
+    tok_dir = str(Path(__file__).resolve().parents[1] / 'text_tokens')
+    if tok_dir not in sys.path:
+        sys.path.insert(0, tok_dir)
+    import text_tokens
+    text_tokens.install(allow_extras)
