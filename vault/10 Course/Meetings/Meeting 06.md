@@ -19,9 +19,10 @@ with: Simon Giebenhain
 > 3. **E005b beats E005 again:** FID 0.50 → **0.37**, R@3 0.818 → **0.836**, TMR 0.522 → **0.547** (all beyond the 95% CI; the test split agrees).
 > 4. **Order prompts** (new: 12 two-step prompts with automatic checks): pooled pass rate 33% (E003) → 38% (E005) → **59%** (E005b). Caveat: only 2 of the 12 checks are validated on real motions.
 > 5. **Not fixed:** counting (3 squats: 0% in every run), sit-*and*-stand-up again, and a small but steady **increase in foot sliding** with each text upgrade.
+> 6. **Runtime: E005b took 19.8 h from launch to results** (17.7 h training with evaluation running alongside, plus 2.1 h of evaluation afterwards). Pure training would take ~10.3 h, so **evaluation is about half of the wall time**. The prompt checks are ~10× cheaper than one FID evaluation, which leads to the proposal in section 1b.
 
 ## Agenda
-1. Status since Meeting 05 (E005 final, action items)
+1. Status since Meeting 05 (E005 final, action items) + **1b. compute: what the evaluation costs**
 2. Per-word features from Qwen → E005b design
 3. E005b results: benchmark
 4. E005b results: order prompts + videos
@@ -60,11 +61,53 @@ with: Simon Giebenhain
 - [x] Does Qwen give one embedding per text or per word? **Per word** → E005b (section 2)
 - [~] Expand the joint checks: **+12 order checks** (section 4). They are not in the training eval yet.
 - [~] Clip length: the order prompts use 9.8 s (196 frames). The 18-prompt set has not been re-checked.
-- [~] GPU / eval cost, measured on E005b:
-  - Training alone: 5.4 steps/s. Averaged over the whole run, with evaluation sharing the GPU: 3.1 steps/s.
-  - So **evaluation takes ~40% of the GPU time** during training, plus ~2 h after it (90 min of that is the test split).
-  - Wall time: 17.7 h for E005b, 14.1 h for E005.
+- [x] Measure the GPU / eval cost → section 1b
 - [ ] HumanML3D caption audit, full 2560-D text vector, MMDiT reading, flow matching: not started
+
+## 1b. Compute: what the evaluation costs (measured on E005b)
+
+**Runtime of E005b, launch to results: 19 h 48 min** (E005: ~17 h)
+
+| Phase | Clock | Duration |
+|---|---|---|
+| Training 0 → 200k, with checkpoint evaluations running alongside on the same GPU | 01:16 → 19:00 | 17 h 43 min |
+| Evaluation of the final checkpoint (val, test split, APG) | 19:00 → 21:00 | 2 h 00 min |
+| Prompt sampling (18 + 12 prompts) + comparison report | 21:00 → 21:05 | 5 min |
+
+- **Training alone** runs at 5.4 steps/s, so 200k steps would take **~10.3 h**.
+- **With the evaluations sharing the GPU** it averaged 3.1 steps/s. **Evaluation is ~half of the total wall time.**
+
+**Evaluations during and after training** (90 jobs, 12.5 GPU-hours in total):
+
+| Evaluation | What it measures | When | Cost per run | Runs | Total |
+|---|---|---|---|---|---|
+| Val, CFG 2.5, **raw** weights (1000 motions × 3 reps) | FID, R-precision, MM-Dist, Diversity, TMR sim, foot sliding | every 5k to 50k, then every 10k | 9.9 min | 25 | 4.1 h |
+| Same, **EMA** weights | same | same | 9.9 min | 25 | 4.1 h |
+| Held-out denoising loss (val) | loss | same | 3.2 min | 30 | 1.6 h |
+| Val with the APG sampler, raw + EMA | same as val | every 50k | 9.2 min | 8 | 1.2 h |
+| Test split, raw + EMA (20 reps) | final numbers | 200k | 45 min | 2 | 1.5 h |
+| **Prompt checks: 18 prompts × 10 seeds** | joint checks + TMR sim | after training (8 checkpoints) | **~20 s** | | |
+| **Order checks: 12 prompts × 10 seeds** | joint checks + TMR sim | after training (2 checkpoints) | **~16 s** | | |
+
+The evaluation costs above are measured while sharing the GPU with training; with the GPU to itself, one val evaluation takes ~6.7 min. The prompt- and order-check times were measured with the GPU to itself.
+
+**How cheap are the deterministic checks?**
+- **The checks themselves cost nothing:** 250 samples are checked in 0.04 s (NumPy on joint positions).
+- **The cost is sampling the motions:** 50 denoising steps × 2 for CFG, one batch per seed.
+- **All 30 prompts × 10 seeds take ~40 s per checkpoint.** That is about **10× cheaper than one FID evaluation** and about **25× cheaper than the current bundle per checkpoint** (val loss + raw + EMA, ~16 min with the GPU to itself).
+
+> [!tip] Proposal: evaluation schedule for every 200k run from now on
+> Follows Simon's rule: be careful with compute, run FID rarely and the deterministic checks often.
+>
+> | What | When | Cost |
+> |---|---|---|
+> | **30 prompts × 10 seeds** (18-prompt + 12 order checks, TMR sim) | **every 5k** (40×) | ~40 s each → **0.5 h** |
+> | FID, R-precision, MM-Dist, Diversity, TMR, foot sliding (val, **EMA only**) + held-out loss | 50k, 100k, 150k + **170k, 180k, 190k, 200k** | ~7 min each → **0.8 h** |
+> | Test split (**EMA only**) | 200k | **0.75 h** |
+> | ~~Raw-weight val, APG val, held-out loss at every checkpoint~~ | dropped | saves ~7 h |
+>
+> **≈ 12.5 h per run instead of 19.8 h (−35%).** The 170k–200k window for the decision rule is kept.
+> Read the checks as trends over several checkpoints, because a single checkpoint moves ±15% by chance. FID and R@3 still decide at the end.
 
 ## 2. Per-word features → E005b
 
@@ -208,6 +251,7 @@ Skeleton colours: left = blue, right = red. Orange line = pelvis path, green dot
 - **Training randomness isn't paired with E005 after step 0:** the longer sequence changes the noise and dropout draws. Data order and starting weights are paired.
 
 ## 5. Questions for Simon
+- **Eval schedule (section 1b):** prompt checks every 5k and FID on EMA weights only at 7 checkpoints, cutting a 200k run from 19.8 h to ~12.5 h. OK, or should FID be even rarer, e.g. only the 170k–200k window?
 - **New default:** is E005b (Qwen vector + word tokens) the new default text conditioning for the next Tier 1 runs? Or do we first compare it with cross-attention / MMDiT-style joint attention?
 - **Screening rule:** by the Meeting 05 rule, E005b counts as "promising". Continue it to 400k (E003 has a 400k reference; E005 doesn't), or run a second seed at 200k first?
 - **Order checks:** worth building a properly validated order set from HumanML3D's two-event captions, and making it part of the regular eval?
@@ -220,7 +264,7 @@ Skeleton colours: left = blue, right = red. Orange line = pelvis path, green dot
 
 ## Plan for the next 1–2 weeks (proposal)
 1. Decide the default text path: E005b, unless Simon prefers a cross-attention comparison first.
-2. Joint checks every X steps in the training eval, FID every Y steps. This cuts the ~40% evaluation overhead.
+2. Switch to the new evaluation schedule (proposal in section 1b) for every run from now on: ~12.5 h instead of 19.8 h per 200k run.
 3. HumanML3D caption audit; count the order and counting captions.
 4. Next Tier 1 run on top of the new default.
 
