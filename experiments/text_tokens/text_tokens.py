@@ -26,6 +26,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
+GPU_STORE_MAX_BYTES = 2 << 30   # stores larger than this stay on the CPU (memory-mapped)
 MAX_TOKENS = 64          # cap per caption; longer captions keep their LAST 64 tokens (so <|endoftext|> stays)
 NEW_LAYER_SEED = 5005    # seed for the new layers only
 _STORES = {}
@@ -45,7 +46,12 @@ class TokenStore:
             raise RuntimeError(f'token store {path}: tokens.npy sha256 does not match its manifest')
         self.sha256 = manifest['sha256']
         caps = json.loads((path / 'captions.json').read_text())
-        T, off = np.load(path / 'tokens.npy'), np.load(path / 'offsets.npy')
+        off = np.load(path / 'offsets.npy')
+        if (path / 'tokens.npy').stat().st_size > GPU_STORE_MAX_BYTES:
+            self._init_cpu(path, caps, off, allow_extras)
+            return
+        self.cpu_mode = False
+        T = np.load(path / 'tokens.npy')
         if allow_extras and (path / 'extra_captions.json').exists():
             ecaps = json.loads((path / 'extra_captions.json').read_text())
             eoff = np.load(path / 'extra_offsets.npy')
@@ -58,12 +64,48 @@ class TokenStore:
         self._T = {'cpu': torch.from_numpy(T)}          # float16
         self._off = {'cpu': torch.from_numpy(off)}
 
+    def _init_cpu(self, path, caps, off, allow_extras):
+        """Large stores (E005c's raw 2560-D tokens, 4.5 GB): memory-mapped, so training and evaluation
+        processes share one copy in the page cache; rows are gathered on the CPU and only the batch moves."""
+        self.cpu_mode = True
+        self._parts = [(np.load(path / 'tokens.npy', mmap_mode='r'), off)]
+        if allow_extras and (path / 'extra_captions.json').exists():
+            caps = caps + json.loads((path / 'extra_captions.json').read_text())
+            self._parts.append((np.load(path / 'extra_tokens.npy', mmap_mode='r'), np.load(path / 'extra_offsets.npy')))
+        n_main = len(off) - 1
+        self.row = {c: i for i, c in enumerate(caps)}
+        self._where = lambda i: (0, i) if i < n_main else (1, i - n_main)
+        self.dim = self._parts[0][0].shape[1]
+        self._cache = None
+
+    def _lookup_cpu(self, idx, device):
+        key = (tuple(idx), str(device))
+        if self._cache is not None and self._cache[0] == key:     # CFG / diffusion steps repeat the same batch
+            return self._cache[1]
+        spans = []
+        for i in idx:
+            part, j = self._where(i)
+            T, off = self._parts[part]
+            s, e = int(off[j]), int(off[j + 1])
+            spans.append(T[max(s, e - MAX_TOKENS):e])               # keep the last MAX_TOKENS tokens
+        L = max(len(x) for x in spans)
+        tok = np.zeros((len(idx), L, self.dim), dtype=np.float16)
+        pad = np.ones((len(idx), L), dtype=bool)
+        for b, x in enumerate(spans):
+            tok[b, :len(x)] = x
+            pad[b, :len(x)] = False
+        out = (torch.from_numpy(tok).to(device).float().permute(1, 0, 2).contiguous(), torch.from_numpy(pad).to(device))
+        self._cache = (key, out)
+        return out
+
     def lookup(self, texts, device):
         """-> tokens [T, B, D] float32 (zeros at padding), pad [B, T] bool (True = padding)."""
         try:
             idx = [self.row[t] for t in texts]
         except KeyError as e:
             raise KeyError(f'caption not in the token store: {e.args[0]!r}') from None
+        if self.cpu_mode:
+            return self._lookup_cpu(idx, device)
         key = str(device)
         if key not in self._T:
             self._T[key] = self._T['cpu'].to(device)
@@ -109,6 +151,9 @@ def _forward(self, x, timesteps, y=None):
 
     tok, pad = get_store(self.text_tokens).lookup(list(y['text']), x.device)    # [T, bs, 512], [bs, T]
     T = tok.shape[0]
+    if getattr(self, 'proj_tokens', None) is not None:                            # E005c: learned 2560 -> 512
+        from text_proj import project_tokens
+        tok = project_tokens(self, tok)
     t = self.embed_text_tokens(tok) + self.text_pos[:T, None] + self.text_type   # [T, bs, d]
     pad = pad | dropped[:, None]
     seq = torch.cat((xseq[:1], t, xseq[1:]), axis=0)
@@ -161,7 +206,8 @@ def install(allow_extras=False):
         store = get_store(text_tokens)
         rng = torch.get_rng_state()
         torch.manual_seed(NEW_LAYER_SEED)
-        self.embed_text_tokens = nn.Linear(store.dim, self.latent_dim)
+        in_dim = 512 if kwargs.get('text_proj') else store.dim   # E005c: raw 2560-D store, projected to 512 first
+        self.embed_text_tokens = nn.Linear(in_dim, self.latent_dim)
         self.text_pos = nn.Parameter(torch.randn(MAX_TOKENS, self.latent_dim) * 0.02)
         self.text_type = nn.Parameter(torch.randn(self.latent_dim) * 0.02)
         torch.set_rng_state(rng)

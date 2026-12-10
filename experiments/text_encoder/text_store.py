@@ -111,13 +111,14 @@ def install(allow_extras=False):
 
     stock_init = MDM.__init__
 
-    def __init__(self, *args, text_store='', **kwargs):
+    def __init__(self, *args, text_store='', text_proj='', **kwargs):
         stock_init(self, *args, **kwargs)  # unchanged: CLIP is loaded, so weights and random streams are stock
         if not text_store:
             return
         assert 'text' in self.cond_mode and self.text_encoder_type == 'clip', 'text store replaces the CLIP encoder only'
         store = get_store(text_store)
-        assert store.dim == self.clip_dim == 512, f'store dim {store.dim}; only 512-D stores fit the unchanged text layer'
+        assert store.dim == self.clip_dim == 512 or (text_proj and self.clip_dim == 512), \
+            f'store dim {store.dim}; only 512-D stores fit the unchanged text layer (or use --text_proj, E005c)'
         del self.clip_model
         self.text_store = str(text_store)
         self.encode_text = types.MethodType(_encode_text, self)
@@ -130,10 +131,14 @@ def install(allow_extras=False):
 
 
 def _install_tokens(allow_extras):
-    """E005b: also add --text_tokens (experiments/text_tokens/text_tokens.py); off by default."""
+    """E005b: also add --text_tokens (experiments/text_tokens/text_tokens.py); E005c: --text_proj
+    (experiments/text_proj/text_proj.py). Both off by default."""
     import sys
-    tok_dir = str(Path(__file__).resolve().parents[1] / 'text_tokens')
-    if tok_dir not in sys.path:
-        sys.path.insert(0, tok_dir)
+    for d in ('text_tokens', 'text_proj'):
+        d = str(Path(__file__).resolve().parents[1] / d)
+        if d not in sys.path:
+            sys.path.insert(0, d)
     import text_tokens
     text_tokens.install(allow_extras)
+    import text_proj
+    text_proj.install()
