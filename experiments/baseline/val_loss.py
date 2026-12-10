@@ -100,9 +100,6 @@ def main():
     model, diffusion = create_model_and_diffusion(args, SimpleNamespace(dataset=SimpleNamespace()))
     model.to(dev)
     model.eval()
-    with torch.no_grad():  # the text encoder (CLIP) is frozen and not part of the checkpoint
-        embeds = {s: [model.encode_text(b['text']) for b in batches] for s, batches in sets.items()}
-
     ckpt = torch.load(args.model_path, map_location='cpu')
     weights = {'raw': ckpt['model'], 'ema': ckpt['model_avg']} if 'model' in ckpt else {'raw': ckpt}
     step = int(Path(args.model_path).stem.replace('model', ''))
@@ -110,6 +107,10 @@ def main():
               'n_items': {s: sum(len(b['text']) for b in v) for s, v in sets.items()}}
     for name, sd in weights.items():
         load_model_wo_clip(model, dict(sd))
+        # Encode AFTER loading the weights: with a learned text projection (E005c) the text encoding is part of
+        # the checkpoint. (CLIP / E005 / E005b lookups are frozen, so their numbers do not change.)
+        with torch.no_grad():
+            embeds = {s: [model.encode_text(b['text']) for b in batches] for s, batches in sets.items()}
         result[name] = {}
         for split, batches in sets.items():
             modes = ['cond', 'uncond'] if split == 'val' else ['cond']
