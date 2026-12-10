@@ -9,6 +9,12 @@ Jobs, by priority (lower first; within a priority, earliest checkpoint first):
   1  final numbers on test, 20 replications        steps 600k and the last step
   2  benchmark on val, APG scale 4 (E002 sampler)  every 50k
 Benchmark jobs run for raw and EMA weights separately (experiments/tier0/eval_tier0.py).
+
+--schedule lean (Meeting 06, section 1b; Simon: FID rarely, deterministic checks often):
+  0  prompt checks: 18 + 12 order prompts x 10 seeds (experiments/visualize/run_checks.py)   every 5k
+  1  benchmark on val, CFG 2.5, EMA weights only, + held-out loss   50k, 100k, 150k and 170k..200k every 10k
+  1  test split, EMA only, 20 replications                          last step
+  no raw-weight benchmarks, no APG.
 Outputs: <run>/eval/{val_loss,val,test}/*.json. Resumable: finished jobs are skipped, a job
 that fails twice is listed in <run>/eval/failed.json and skipped. While a job runs,
 <run>/eval/RUNNING exists so the training log can mark GPU-shared intervals.
@@ -25,6 +31,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TIER0 = HERE.parent / 'tier0' / 'eval_tier0.py'
+CHECKS = HERE.parent / 'visualize' / 'run_checks.py'
 
 SAMPLERS = {'cfg2.5': '--scale 2.5', 'apg4': '--scale 4 --apg_eta 0'}
 
@@ -38,11 +45,24 @@ def schedule(num_steps):
     return main, loss, apg, final
 
 
-def all_jobs(run, num_steps, val_reps, test_reps, has_ema):
-    main, loss, apg, final = schedule(num_steps)
+def lean_schedule(num_steps):
+    main = sorted({s for s in [50_000, 100_000, 150_000] + list(range(num_steps - 30_000, num_steps + 1, 10_000))
+                   if 0 < s <= num_steps})
+    checks = list(range(5_000, num_steps + 1, 5_000))
+    return main, main, [], [num_steps], checks
+
+
+def all_jobs(run, num_steps, val_reps, test_reps, has_ema, lean=False):
+    if lean:
+        main, loss, apg, final, checks = lean_schedule(num_steps)
+    else:
+        (main, loss, apg, final), checks = schedule(num_steps), []
     py, ev = sys.executable, run / 'eval'
-    weights = ['raw', 'ema'] if has_ema else ['raw']
+    weights = (['ema'] if lean else ['raw', 'ema']) if has_ema else ['raw']
     jobs = []
+    for s in checks:
+        jobs.append(dict(prio=0, step=s, name=f'checks/s{s:09d}', out=run / 'checks' / f's{s:09d}.json',
+                         cmd=f'{py} {CHECKS} --run {run} --step {s}'))
 
     def bench(prio, step, split, sampler, reps, w):
         name = f's{step:09d}_{w}_{sampler}'
@@ -69,6 +89,13 @@ def to_tensorboard(ev, job):
     """Append one finished job's numbers to TensorBoard (one TB run per weights/sampler/split)."""
     from torch.utils.tensorboard import SummaryWriter
     r, step = json.loads(job['out'].read_text()), job['step']
+    if job['name'].startswith('checks/'):
+        r = json.loads(job['out'].read_text())
+        with SummaryWriter(str(ev / 'tb' / 'ema_cfg2.5')) as tb:
+            for n in ('prompts', 'order'):
+                tb.add_scalar(f'Checks/{n}_pass', r['pooled'][n], step)
+                tb.add_scalar(f'Checks/{n}_tmr', r['tmr_mean'][n], step)
+        return
     if '/val_loss/' in str(job['out']):
         for w in ['raw', 'ema']:
             if w in r:
@@ -113,11 +140,12 @@ def main():
     ap.add_argument('--test_reps', type=int, default=20)
     ap.add_argument('--list', action='store_true')
     ap.add_argument('--poll', type=int, default=60)
+    ap.add_argument('--schedule', choices=['full', 'lean'], default='full')
     a = ap.parse_args()
     ev = a.run / 'eval'
     (ev / 'logs').mkdir(parents=True, exist_ok=True)
     has_ema = json.loads((a.run / 'args.json').read_text())['use_ema']
-    jobs = all_jobs(a.run, a.num_steps, a.val_reps, a.test_reps, has_ema)
+    jobs = all_jobs(a.run, a.num_steps, a.val_reps, a.test_reps, has_ema, lean=a.schedule == 'lean')
     failed_path, marker = ev / 'failed.json', ev / 'RUNNING'
     failed = json.loads(failed_path.read_text()) if failed_path.exists() else {}
     marker.unlink(missing_ok=True)
