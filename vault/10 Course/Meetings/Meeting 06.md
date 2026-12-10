@@ -20,13 +20,15 @@ with: Simon Giebenhain
 > 4. **Order prompts** (new: 12 two-step prompts with automatic checks): pooled pass rate 33% (E003) → 38% (E005) → **59%** (E005b). Caveat: only 2 of the 12 checks are validated on real motions.
 > 5. **Not fixed:** counting (3 squats: 0% in every run), sit-*and*-stand-up again, and a small but steady **increase in foot sliding** with each text upgrade.
 > 6. **Runtime: E005b took 19.8 h from launch to results** (17.7 h training with evaluation running alongside, plus 2.1 h of evaluation afterwards). Pure training would take ~10.3 h, so **evaluation is about half of the wall time**. The prompt checks are ~10× cheaper than one FID evaluation, which leads to the proposal in section 1b.
+> 7. **E005c (learned 2560→512 projection instead of PCA, started at the PCA values), interim at 175k:** about equal on FID, R@3 and TMR; order checks slightly *worse* (−3.5 points, just beyond the CI). Not clearly better, so by our rule we **keep PCA**. First run with the new evaluation schedule.
 
 ## Agenda
 1. Status since Meeting 05 (E005 final, action items) + **1b. compute: what the evaluation costs**
 2. Per-word features from Qwen → E005b design
 3. E005b results: benchmark
 4. E005b results: order prompts + videos
-5. Questions / plan
+5. **E005c: learned projection instead of PCA (interim)**
+6. Questions / plan
 
 ---
 
@@ -250,12 +252,54 @@ Skeleton colours: left = blue, right = red. Orange line = pelvis path, green dot
 - **Foot sliding** rises with each text upgrade (test: 7.09 → 7.35 → 7.50 cm/s).
 - **Training randomness isn't paired with E005 after step 0:** the longer sequence changes the noise and dropout draws. Data order and starting weights are paired.
 
-## 5. Questions for Simon
+## 5. E005c: learned projection instead of PCA (interim, 175k of 200k)
+
+**Question (Meeting 05 action item):** does a learned linear projection beat the fixed PCA?
+
+**Design:**
+```
+E005b:  Qwen 2560 → L2 → PCA (fixed)            → Linear 512→512 → MDM   (sentence vector and word tokens)
+E005c:  Qwen 2560 → L2 → Linear 2560→512 (learned) → Linear 512→512 → MDM
+```
+- The new layers **start at exactly the PCA values**, so at step 0 E005c is E005b. Checked: the outputs differ by at most 1.4e-5, every shared weight is identical and the random state is identical.
+- **What differs is only that the projection may learn**, including directions PCA discarded (4% of the variance for the sentence vector, 12% for the word features).
+- Same seed and data order as E005b. +2.6M parameters (+14%).
+- **Rule (decided before the run):** adopt the learned projection only if it is *clearly* better (FID, R@3 or TMR beyond the CI, nothing worse); otherwise keep PCA for simplicity.
+- **First run on the new evaluation schedule** (section 1b): checks every 5k, FID on EMA weights only at 50k/100k/150k/170k–200k. E005b's 40 checkpoints were back-filled with the same checks, so the comparison is paired per sample.
+
+![[99 Attachments/meeting06/e005c_vs_e005b.png]]
+
+**Checks, 150k–175k** (6 checkpoints × 300 samples, same noise):
+
+| | E005b (PCA) | E005c (learned) | Δ [95% CI] |
+|---|---|---|---|
+| 18-prompt checks | 75% | 74% | −1.3 [−3.3, +0.8] ≈ |
+| Order checks | 62% | 58% | **−3.5 [−6.4, −0.6] worse** |
+| TMR, 18 prompts | 0.694 | 0.697 | +0.002 [−0.002, +0.007] ≈ |
+
+**Benchmark** (val, EMA; single checkpoints, CIs come with the full 170k–200k window):
+
+| step | FID E005b → E005c | R@3 | TMR | held-out loss |
+|---|---|---|---|---|
+| 100k | 0.387 → 0.393 | 0.818 → 0.821 | 0.517 → 0.518 | 0.0583 → 0.0583 |
+| 150k | 0.427 → 0.386 | 0.828 → 0.834 | 0.540 → 0.545 | 0.0552 → 0.0552 |
+| 170k | 0.385 → 0.374 | 0.829 → 0.836 | 0.542 → 0.548 | 0.0545 → 0.0545 |
+
+**How far the projections moved from PCA:** ~15% by 175k (more than the < 10% I predicted). 8–10% of the weight now lies in directions PCA had discarded. So the model does use the extra information, but it barely shows in the results.
+
+**Takeaways (interim):**
+- **About equal** on FID, R@3, TMR and held-out loss, as predicted. FID and R@3 lean slightly towards E005c at single checkpoints.
+- **Order checks slightly worse** (−3.5 points, just beyond the CI).
+- **→ Not clearly better: keep PCA** (simpler: no 4.5 GB raw store, fewer parameters). Final numbers (170k–200k window with CIs, test split) arrive this afternoon in `experiments/text_proj/RESULTS.md`.
+- **Side finding:** a bug in the held-out-loss script (it cached the text embeddings before loading the checkpoint) made E005c look worse. It is fixed; older runs' numbers are unchanged.
+
+## 6. Questions for Simon
 - **Eval schedule (section 1b):** prompt checks every 5k and FID on EMA weights only at 7 checkpoints, cutting a 200k run from 19.8 h to ~12.5 h. OK, or should FID be even rarer, e.g. only the 170k–200k window?
 - **New default:** is E005b (Qwen vector + word tokens) the new default text conditioning for the next Tier 1 runs? Or do we first compare it with cross-attention / MMDiT-style joint attention?
 - **Screening rule:** by the Meeting 05 rule, E005b counts as "promising". Continue it to 400k (E003 has a 400k reference; E005 doesn't), or run a second seed at 200k first?
 - **Order checks:** worth building a properly validated order set from HumanML3D's two-event captions, and making it part of the regular eval?
 - **Foot sliding:** small but steady increase with each text upgrade. Tackle it now (e.g. a foot-contact loss) or later?
+- **E005c:** "learned projection ≈ PCA" closes the PCA question for now. OK to keep PCA, or is it worth a version with a smaller learning rate for the projection (Adam moves a 2560-input layer faster), or with all 2560 dimensions going straight into the model?
 - **Ablations worth the GPU time?**
   - Tokens only, no pooled cond vector (D2).
   - A middle layer instead of the last (D3).
@@ -263,7 +307,7 @@ Skeleton colours: left = blue, right = red. Orange line = pelvis path, green dot
 - **Counting** (3 squats) is still 0% in every run, and neither encoder nor training length helps. Is the clip length the limit, the data (how many "three times" captions are there?), or something else?
 
 ## Plan for the next 1–2 weeks (proposal)
-1. Decide the default text path: E005b, unless Simon prefers a cross-attention comparison first.
+1. Decide the default text path: E005b with PCA (E005c: a learned projection isn't clearly better), unless Simon prefers a cross-attention comparison first.
 2. Switch to the new evaluation schedule (proposal in section 1b) for every run from now on: ~12.5 h instead of 19.8 h per 200k run.
 3. HumanML3D caption audit; count the order and counting captions.
 4. Next Tier 1 run on top of the new default.
