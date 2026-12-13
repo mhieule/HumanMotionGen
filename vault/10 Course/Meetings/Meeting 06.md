@@ -20,7 +20,7 @@ with: Simon Giebenhain
 > 4. **Order prompts** (new: 12 two-step prompts with automatic checks): pooled pass rate 33% (E003) → 38% (E005) → **59%** (E005b). Caveat: only 2 of the 12 checks are validated on real motions.
 > 5. **Not fixed:** counting (3 squats: 0% in every run), sit-*and*-stand-up again, and a small but steady **increase in foot sliding** with each text upgrade.
 > 6. **Runtime: E005b took 19.8 h from launch to results** (17.7 h training with evaluation running alongside, plus 2.1 h of evaluation afterwards). Pure training would take ~10.3 h, so **evaluation is about half of the wall time**. The prompt checks are ~10× cheaper than one FID evaluation, which leads to the proposal in section 1b.
-> 7. **E005c (learned 2560→512 projection instead of PCA, started at the PCA values), interim at 175k:** about equal on FID, R@3 and TMR; order checks slightly *worse* (−3.5 points, just beyond the CI). Not clearly better, so by our rule we **keep PCA**. First run with the new evaluation schedule.
+> 7. **E005c (learned 2560→512 projection instead of PCA, started at the PCA values), final:** about equal on FID, R@3 and TMR (test split: every metric within its CI); order checks slightly *worse* (−3.3 points). Not clearly better, so by our rule we **keep PCA**. First run on the new evaluation schedule: **13.4 h** from launch to final results (E005b: 19.8 h).
 
 ## Agenda
 1. Status since Meeting 05 (E005 final, action items) + **1b. compute: what the evaluation costs**
@@ -114,8 +114,11 @@ The evaluation costs above are measured while sharing the GPU with training; wit
 ## 2. Per-word features → E005b
 
 **Is the information there?** Qwen3-Embedding-4B is a decoder. Its sentence vector is the hidden state of the last token, but every word piece also has its own 2560-D hidden state, available from each of 37 layers.
+
+![[99 Attachments/meeting06/qwen_token_features.png]]
+
 - Captions are 16.5 tokens on average (median 14).
-- 0.14% are longer than 64 tokens; for those we keep the last 64.
+- 0.14% are longer than 64 tokens. For those we keep the **last** 64 (dropping the first words), so the end token, the only one that has read the whole caption, stays in. The sentence vector always uses the full caption.
 
 **Design: one change against E005.**
 ```
@@ -252,7 +255,7 @@ Skeleton colours: left = blue, right = red. Orange line = pelvis path, green dot
 - **Foot sliding** rises with each text upgrade (test: 7.09 → 7.35 → 7.50 cm/s).
 - **Training randomness isn't paired with E005 after step 0:** the longer sequence changes the noise and dropout draws. Data order and starting weights are paired.
 
-## 5. E005c: learned projection instead of PCA (interim, 175k of 200k)
+## 5. E005c: learned projection instead of PCA (final, 200k)
 
 **Question (Meeting 05 action item):** does a learned linear projection beat the fixed PCA?
 
@@ -269,29 +272,37 @@ E005c:  Qwen 2560 → L2 → Linear 2560→512 (learned) → Linear 512→512 �
 
 ![[99 Attachments/meeting06/e005c_vs_e005b.png]]
 
-**Checks, 150k–175k** (6 checkpoints × 300 samples, same noise):
+**Benchmark, window 170k–200k** (val, EMA, 4 checkpoints × 3 reps):
 
 | | E005b (PCA) | E005c (learned) | Δ [95% CI] |
 |---|---|---|---|
-| 18-prompt checks | 75% | 74% | −1.3 [−3.3, +0.8] ≈ |
-| Order checks | 62% | 58% | **−3.5 [−6.4, −0.6] worse** |
-| TMR, 18 prompts | 0.694 | 0.697 | +0.002 [−0.002, +0.007] ≈ |
+| FID ↓ | 0.374 | 0.368 | −0.007 [−0.031, +0.017] ≈ |
+| R@1 ↑ | 0.535 | 0.545 | +0.010 [+0.005, +0.015] |
+| R@3 ↑ | 0.836 | 0.836 | +0.000 [−0.006, +0.007] ≈ |
+| MM-Dist ↓ | 2.781 | 2.760 | −0.021 [−0.034, −0.008] |
+| TMR sim ↑ | 0.547 | 0.550 | +0.003 [+0.000, +0.006] |
+| Foot slide cm/s ↓ | 7.28 | 7.22 | −0.07 [−0.13, −0.01] |
+| Held-out loss | 0.0536 | 0.0537 | same (200k) |
 
-**Benchmark** (val, EMA; single checkpoints, CIs come with the full 170k–200k window):
+**Test split, 200k** (20 reps): every metric within its CI. FID 0.420 → 0.406, R@3 0.835 → 0.834, TMR 0.543 → 0.544, foot sliding 7.50 → 7.41.
 
-| step | FID E005b → E005c | R@3 | TMR | held-out loss |
-|---|---|---|---|---|
-| 100k | 0.387 → 0.393 | 0.818 → 0.821 | 0.517 → 0.518 | 0.0583 → 0.0583 |
-| 150k | 0.427 → 0.386 | 0.828 → 0.834 | 0.540 → 0.545 | 0.0552 → 0.0552 |
-| 170k | 0.385 → 0.374 | 0.829 → 0.836 | 0.542 → 0.548 | 0.0545 → 0.0545 |
+**Checks, 170k–200k** (7 checkpoints × 300 samples, same noise):
 
-**How far the projections moved from PCA:** ~15% by 175k (more than the < 10% I predicted). 8–10% of the weight now lies in directions PCA had discarded. So the model does use the extra information, but it barely shows in the results.
+| | E005b (PCA) | E005c (learned) | Δ [95% CI] |
+|---|---|---|---|
+| 18-prompt checks | 71% | 71% | +0.1 [−1.5, +1.8] ≈ |
+| Order checks, all 12 | 61% | 57% | **−3.3 [−6.2, −0.2]** |
+| … the 2 validated | 76% | 69% | −6.4 [−14.3, +1.4] ≈ |
+| … the 10 unvalidated | 58% | 55% | −2.7 [−6.0, +0.6] ≈ |
+| TMR, 18 prompts | 0.706 | 0.695 | **−0.012 [−0.017, −0.007]** |
 
-**Takeaways (interim):**
-- **About equal** on FID, R@3, TMR and held-out loss, as predicted. FID and R@3 lean slightly towards E005c at single checkpoints.
-- **Order checks slightly worse** (−3.5 points, just beyond the CI).
-- **→ Not clearly better: keep PCA** (simpler: no 4.5 GB raw store, fewer parameters). Final numbers (170k–200k window with CIs, test split) arrive this afternoon in `experiments/text_proj/RESULTS.md`.
-- **Side finding:** a bug in the held-out-loss script (it cached the text embeddings before loading the checkpoint) made E005c look worse. It is fixed; older runs' numbers are unchanged.
+**How far the projections moved from PCA:** 15–16% by 200k (I predicted < 10%). 8–11% of the weight now lies in directions PCA had discarded. So the model does use the extra information, but it makes no measurable difference.
+
+**Takeaways:**
+- **About equal**, as predicted: FID, R@3, held-out loss and the whole test split are unchanged. The small differences point both ways (R@1, MM-Dist, TMR and foot sliding slightly better on val; TMR on the 18 prompts and the order checks slightly worse), which is what no real difference looks like.
+- **Decision rule → keep PCA:** not clearly better, and the order checks lean worse. PCA is also simpler: no 4.5 GB raw store, 2.6M fewer parameters.
+- **The new evaluation schedule worked:** 13.4 h from launch to final results (E005b: 19.8 h), including ~35 min of E005b's back-fill sharing the GPU.
+- **Side finding:** a bug in the held-out-loss script (it cached the text embeddings before loading the checkpoint) made E005c look worse at first. It is fixed; older runs' numbers are unchanged.
 
 ## 6. Questions for Simon
 - **Eval schedule (section 1b):** prompt checks every 5k and FID on EMA weights only at 7 checkpoints, cutting a 200k run from 19.8 h to ~12.5 h. OK, or should FID be even rarer, e.g. only the 170k–200k window?

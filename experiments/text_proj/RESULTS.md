@@ -1,19 +1,31 @@
-# E005c vs E005b: learned text projection (start = PCA) vs fixed PCA — INTERIM (run still going)
+# E005c vs E005b: learned text projection (start = PCA) vs fixed PCA — final
 
-Generated 2026-12-10 12:32 by `experiments/text_proj/compare.py`; design: `docs/superpowers/specs/2026-12-10-e005c-learned-text-projection-design.md`. Same seed, data order and starting function (E005c = E005b at step 0). One seed per run. Checks: 18 + 12 order prompts × seeds 0–9 every 5k, same noise in both runs.
+Generated 2026-12-10 15:07 by `experiments/text_proj/compare.py`; design: `docs/superpowers/specs/2026-12-10-e005c-learned-text-projection-design.md`. Same seed, data order and starting function (E005c = E005b at step 0). One seed per run. Checks: 18 + 12 order prompts × seeds 0–9 every 5k, same noise in both runs.
 
 ![E005c vs E005b](plots/compare.png)
 
-## Prompt and order checks, 150k–175k (6 checkpoints, paired per sample)
+## Prompt and order checks, 170k–200k (7 checkpoints, paired per sample)
 
 | | E005b (PCA) | E005c (learned, start = PCA) | Δ [95% CI] | |
 |---|---|---|---|---|
-| 18-prompt checks, pooled | 75% | 74% | -1.3% [-3.3%, +0.8%] | ≈ |
-| order checks, pooled | 62% | 58% | -3.5% [-6.4%, -0.6%] | worse |
-| TMR sim, 18 prompts | 0.694 | 0.697 | +0.002 [-0.002, +0.007] | ≈ |
-| TMR sim, order prompts | 0.538 | 0.535 | -0.004 [-0.014, +0.006] | ≈ |
+| 18-prompt checks, pooled | 71% | 71% | +0.1% [-1.5%, +1.8%] | ≈ |
+| order checks, pooled | 61% | 57% | -3.3% [-6.2%, -0.2%] | worse |
+| TMR sim, 18 prompts | 0.706 | 0.695 | -0.012 [-0.017, -0.007] | worse |
+| TMR sim, order prompts | 0.538 | 0.532 | -0.006 [-0.014, +0.002] | ≈ |
 
 ## Benchmark (val, EMA weights, CFG 2.5)
+
+**Window 170k–200k** (4 checkpoints × 3 reps):
+
+| Metric | E005b (PCA) | E005c (learned, start = PCA) | Δ E005c−E005b [95% CI] | |
+|---|---|---|---|---|
+| FID | 0.374 | 0.368 | -0.007 [-0.031, +0.017] | ≈ |
+| R@1 | 0.535 | 0.545 | +0.010 [+0.005, +0.015] | better |
+| R@3 | 0.836 | 0.836 | +0.000 [-0.006, +0.007] | ≈ |
+| MM-Dist | 2.781 | 2.760 | -0.021 [-0.034, -0.008] | better |
+| Diversity | 10.415 | 10.418 | +0.003 [-0.097, +0.111] | ≈ |
+| TMR sim | 0.547 | 0.550 | +0.003 [+0.000, +0.006] | better |
+| Foot slide cm/s | 7.283 | 7.215 | -0.068 [-0.128, -0.011] | better |
 
 | step | FID E005b | E005c | R@3 E005b | E005c | TMR sim E005b | E005c | MM-Dist E005b | E005c | Foot slide cm/s E005b | E005c | held-out loss E005b | E005c |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -21,6 +33,21 @@ Generated 2026-12-10 12:32 by `experiments/text_proj/compare.py`; design: `docs/
 | 100k | 0.387 | 0.393 | 0.818 | 0.821 | 0.517 | 0.518 | 2.877 | 2.847 | 8.030 | 7.800 | 0.0583 | 0.0583 |
 | 150k | 0.427 | 0.386 | 0.828 | 0.834 | 0.540 | 0.545 | 2.803 | 2.774 | 7.249 | 7.299 | 0.0552 | 0.0552 |
 | 170k | 0.385 | 0.374 | 0.829 | 0.836 | 0.542 | 0.548 | 2.790 | 2.763 | 7.303 | 7.197 | 0.0545 | 0.0545 |
+| 180k | 0.380 | 0.375 | 0.835 | 0.838 | 0.545 | 0.549 | 2.788 | 2.765 | 7.224 | 7.175 | 0.0542 | 0.0542 |
+| 190k | 0.369 | 0.362 | 0.838 | 0.838 | 0.549 | 0.551 | 2.787 | 2.753 | 7.271 | 7.238 | 0.0539 | 0.0539 |
+| 200k | 0.363 | 0.359 | 0.842 | 0.833 | 0.552 | 0.554 | 2.760 | 2.760 | 7.335 | 7.250 | 0.0536 | 0.0537 |
+
+## Test split at 200k (EMA, 20 reps)
+
+| Metric | E005b | E005c | Δ [95% CI] |
+|---|---|---|---|
+| FID | 0.420 | 0.406 | -0.014 [-0.048, +0.020] |
+| R@1 | 0.545 | 0.548 | +0.003 [-0.006, +0.012] |
+| R@3 | 0.835 | 0.834 | -0.002 [-0.008, +0.005] |
+| MM-Dist | 2.801 | 2.803 | +0.002 [-0.027, +0.031] |
+| Diversity | 10.072 | 10.049 | -0.024 [-0.148, +0.105] |
+| TMR sim | 0.543 | 0.544 | +0.001 [-0.003, +0.005] |
+| Foot slide cm/s | 7.503 | 7.411 | -0.092 [-0.194, +0.006] |
 
 ## How far the learned projections moved (EMA weights)
 
@@ -34,14 +61,18 @@ Generated 2026-12-10 12:32 by `experiments/text_proj/compare.py`; design: `docs/
 | 125k | 12.58% | 6.23% | 12.93% | 8.04% |
 | 150k | 13.57% | 6.99% | 14.14% | 8.98% |
 | 175k | 14.54% | 7.72% | 15.26% | 9.85% |
+| 200k | 15.46% | 8.41% | 16.31% | 10.67% |
 
 ## Predictions (written before the run) and what happened
 
-- Benchmark predictions: pending (window 170k–200k).
-- Checks about equal (±5 points), 150k–175k: prompts -1.3% [-3.3%, +0.8%], order -3.5% [-6.4%, -0.6%]
-- Projections move < 10% by 200k: at 175k proj_text 14.5%, proj_tokens 15.3%
+- FID about equal (|Δ| < 0.05): -0.007 [-0.031, +0.017] → ≈
+- R@3 about equal (|Δ| < 0.01): +0.000 [-0.006, +0.007] → ≈
+- TMR about equal (|Δ| < 0.01): +0.003 [+0.000, +0.006] → better
+- Foot sliding unchanged: -0.068 [-0.128, -0.011] → better
+- Checks about equal (±5 points), 170k–200k: prompts +0.1% [-1.5%, +1.8%], order -3.3% [-6.2%, -0.2%]
+- Projections move < 10% by 200k: at 200k proj_text 15.5%, proj_tokens 16.3%
 
-**Decision rule:** pending until the 170k–200k window is complete (interim numbers above).
+**Decision rule** (adopt the learned projection only if clearly better on FID, R@3 or TMR beyond the CI and nothing worse beyond its CI, incl. the pooled checks): **keep PCA** (clearly better: yes; anything worse: yes).
 
 ## Checks at every 5k step
 
@@ -82,5 +113,10 @@ Generated 2026-12-10 12:32 by `experiments/text_proj/compare.py`; design: `docs/
 | 165k | 77% | 75% | 64% | 59% | 0.697 | 0.696 |
 | 170k | 74% | 73% | 61% | 57% | 0.697 | 0.698 |
 | 175k | 72% | 72% | 59% | 57% | 0.697 | 0.700 |
+| 180k | 72% | 72% | 61% | 52% | 0.703 | 0.689 |
+| 185k | 70% | 71% | 62% | 55% | 0.707 | 0.688 |
+| 190k | 70% | 70% | 64% | 57% | 0.718 | 0.693 |
+| 195k | 69% | 70% | 59% | 61% | 0.716 | 0.700 |
+| 200k | 71% | 70% | 58% | 62% | 0.707 | 0.694 |
 
 **Caveats:** one seed per run; TMR shares training data with the evaluator; only 2 of the 12 order checks are validated on real motions; same learning rate for the wider projection (Adam moves it faster per step), reported rather than corrected.
