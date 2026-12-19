@@ -44,7 +44,7 @@ DATA = Path('dataset/HumanML3D')
 def phys(j):
     s = stats(j)
     s = s[0] if isinstance(s, tuple) else s
-    return {k: float(s[k]) for k in ['slide_cms', 'float_pct', 'jerk', 'turn_deg', 'path_m']}
+    return {k: float(s[k]) for k in ['slide_cms', 'float_pct', 'jerk', 'bone_cm', 'turn_deg', 'path_m']}
 
 
 def main():

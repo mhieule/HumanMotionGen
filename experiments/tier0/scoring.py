@@ -16,7 +16,7 @@ TMR_DIR = ROOT / 'baselines/TMR'
 sys.path.insert(0, str(ROOT / 'scripts'))
 from motion_stats import stats  # noqa: E402  (scripts/motion_stats.py: float/sink/slide/jerk)
 
-PHYS_KEYS = ['float_pct', 'sink_cm', 'slide_cms', 'jerk']
+PHYS_KEYS = ['float_pct', 'sink_cm', 'slide_cms', 'jerk', 'bone_cm']
 
 
 class ACTORStyleEncoder(torch.nn.Module):
