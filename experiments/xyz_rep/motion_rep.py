@@ -103,11 +103,13 @@ _POOL = None
 
 
 def _pool():
-    """Persistent CPU pool for IK (spawn: the parent holds CUDA; workers never touch it)."""
+    """Persistent CPU pool for IK. fork, not spawn: spawn re-runs the caller's main script in every worker, and
+    eval_tier0.py parses required arguments at import, so spawned workers die and the pool respawns them forever.
+    Forked workers never touch CUDA (as PyTorch's DataLoader workers under a CUDA parent)."""
     global _POOL
     if _POOL is None:
         n = int(os.environ.get('E007_IK_WORKERS', min(8, os.cpu_count() or 1)))
-        _POOL = mproc.get_context('spawn').Pool(n, initializer=setup_process_file) if n > 1 else False
+        _POOL = mproc.get_context('fork').Pool(n, initializer=setup_process_file) if n > 1 else False
     return _POOL
 
 
@@ -131,7 +133,9 @@ def xyz_diffusion(diffusion, xyz_norm=None):
         lengths = [int(l) for l in lengths]
         parts = [np.ascontiguousarray(joints[i, :lengths[i]]) for i in range(B)]
         pool = _pool()
-        res = pool.map(_ik_one, parts, chunksize=max(1, B // 32)) if pool else [_ik_one(p) for p in parts]
+        # bounded wait: a dead worker would otherwise hang the evaluation forever (10 min >> ~0.1 s per batch)
+        res = pool.map_async(_ik_one, parts, chunksize=max(1, B // 32)).get(timeout=600) if pool \
+            else [_ik_one(p) for p in parts]
         out = torch.zeros(B, T, 263)
         for i, v in enumerate(res):
             diffusion.raw_xyz.append(parts[i].astype(np.float32))

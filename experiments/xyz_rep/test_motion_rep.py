@@ -302,6 +302,30 @@ def test_X4b_fixed_263_noise_accepted():
     return '263-channel noise -> first 66 channels, identical loss'
 
 
+def test_pool_safe_with_unguarded_main():
+    """IK workers must not re-run the caller's main script (eval_tier0.py parses required args at import)."""
+    import subprocess
+    import tempfile
+    script = f'''
+import argparse, sys
+p = argparse.ArgumentParser(); p.add_argument('--name', required=True); a, _ = p.parse_known_args()
+sys.path[:0] = {[str(ROOT / 'experiments/text_encoder'), str(ROOT / 'experiments/text_tokens'),
+                 str(ROOT / 'experiments/noise_scale'), str(HERE), '.']!r}
+import torch, motion_rep
+from types import SimpleNamespace
+d = motion_rep.xyz_diffusion(SimpleNamespace(training_losses=None, p_sample_loop=None, ddim_sample_loop=None))
+xn = torch.zeros(4, 66, 1, 60)
+out = d.decode(xn, [60] * 4)
+print('OK', tuple(out.shape), d.ik_failures)
+'''
+    with tempfile.NamedTemporaryFile('w', suffix='.py', delete=False) as f:
+        f.write(script)
+    r = subprocess.run([sys.executable, f.name, '--name', 'x'], capture_output=True, text=True, timeout=300,
+                       env={**__import__('os').environ, 'E007_IK_WORKERS': '4'})
+    assert r.returncode == 0 and 'OK' in r.stdout, r.stderr[-800:]
+    return r.stdout.strip()
+
+
 # ---------------------------------------------------------------- Task 3: raw-XYZ physics
 def test_X3b_raw_metrics_only_for_xyz():
     """raw_* physics: computed from diffusion.raw_xyz when present (benchmark, checks), aggregated by run_checks,

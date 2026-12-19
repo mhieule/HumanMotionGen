@@ -21,11 +21,11 @@ run e006cfg $py $root/experiments/baseline/train_instrumented.py
 run xyz $py $root/experiments/baseline/train_instrumented.py --motion_rep xyz
 
 ck=$out/xyz/model000000200.pt
-[ -f $out/eval/bench.json ] || $py $root/experiments/tier0/eval_tier0.py --model_path $ck --out_dir $out/eval --name bench \
+[ -f $out/eval/bench.json ] || timeout 1800 $py $root/experiments/tier0/eval_tier0.py --model_path $ck --out_dir $out/eval --name bench \
     --split val --reps 1 --num_samples 96 --weights ema --scale 2.5 > $out/eval_bench.log 2>&1 || true
-[ -f $out/xyz/checks/s000000200.json ] || $py $root/experiments/visualize/run_checks.py --run $out/xyz --step 200 \
+[ -f $out/xyz/checks/s000000200.json ] || timeout 1800 $py $root/experiments/visualize/run_checks.py --run $out/xyz --step 200 \
     > $out/eval_checks.log 2>&1 || true
-[ -f $out/eval/val_loss.json ] || $py $root/experiments/baseline/val_loss.py --model_path $ck --out $out/eval/val_loss.json \
+[ -f $out/eval/val_loss.json ] || timeout 1800 $py $root/experiments/baseline/val_loss.py --model_path $ck --out $out/eval/val_loss.json \
     > $out/eval_valloss.log 2>&1 || true
 
 $py - "$root" <<'PY'
