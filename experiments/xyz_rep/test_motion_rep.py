@@ -287,5 +287,44 @@ def test_ik_failure_does_not_crash():
     return 'NaN and all-zero joints -> zeros, 2 failures counted; good sample intact'
 
 
+# ---------------------------------------------------------------- Task 3: raw-XYZ physics
+def test_X3b_raw_metrics_only_for_xyz():
+    """raw_* physics: computed from diffusion.raw_xyz when present (benchmark, checks), aggregated by run_checks,
+    logged by watch; 263-D runs never get raw_* keys."""
+    import tempfile
+    sys.path[:0] = [str(ROOT / 'experiments/tier0'), str(ROOT / 'experiments/visualize'), str(ROOT / 'scripts')]
+    import scoring
+    import run_checks
+    raw, lens = _real_batch('val', 3)
+    joints = [motion_rep.hml_to_xyz(raw[i, :lens[i]]).view(-1, 22, 3).numpy() for i in range(3)]
+    r = scoring.raw_physics(joints)
+    assert set(r) == {f'raw_{k}' for k in scoring.PHYS_KEYS} | {'ik_failures'}, set(r)
+    assert r['raw_bone_cm'] < 0.01, r          # real motions: correct bones
+    # hooks are guarded by the diffusion attribute (263-D diffusions have none)
+    src_eval = (ROOT / 'experiments/tier0/eval_tier0.py').read_text()
+    src_samp = (ROOT / 'experiments/visualize/sample_checkpoints.py').read_text()
+    src_watch = (ROOT / 'experiments/baseline/watch.py').read_text()
+    assert "getattr(diffusion, 'raw_xyz', None)" in src_eval and 'raw_physics(' in src_eval
+    assert "getattr(diffusion, 'raw_xyz', None)" in src_samp and "f'raw_{k}'" in src_samp
+    assert "startswith('raw_')" in src_watch
+    _, dh = build('hml')
+    assert getattr(dh, 'raw_xyz', None) is None
+    # run_checks aggregates raw_* keys when present, and only then
+    with tempfile.TemporaryDirectory() as tmp:
+        for with_raw in (True, False):
+            for name in ('prompts', 'order'):
+                d = Path(tmp) / str(with_raw) / name
+                d.mkdir(parents=True)
+                v = dict(jerk=50.0, slide_cms=7.0, float_pct=5.0, bone_cm=0.1)
+                if with_raw:
+                    v.update(raw_jerk=60.0, raw_slide_cms=8.0, raw_float_pct=6.0, raw_bone_cm=1.5)
+                (d / 'scores.json').write_text(json.dumps({'samples': {'0/0/a': v}}))
+        p1, p0 = run_checks.physics(Path(tmp) / 'True'), run_checks.physics(Path(tmp) / 'False')
+    assert p1['raw_bone_cm'] == 1.5 and p1['bone_cm'] == 0.1, p1
+    assert not any(k.startswith('raw_') for k in p0), p0
+    return f'raw physics of 3 real clips: bone {r["raw_bone_cm"]:.4f} cm, jerk {r["raw_jerk"]:.0f}; hooks guarded; ' \
+           f'run_checks aggregates raw_* only when present'
+
+
 if __name__ == '__main__':
     run(globals(), 'xyz')

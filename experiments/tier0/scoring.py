@@ -107,6 +107,19 @@ def physics(raw, lengths):
     return {k: np.array(v, dtype=np.float64) for k, v in out.items()}
 
 
+def raw_physics(joints_list, failures=0):
+    """E007: mean physics stats of raw generated joints (list of [len, 22, 3] arrays, before HumanML3D's IK),
+    as raw_<key>; ik_failures = samples whose IK failed (scored as zeros by the evaluator)."""
+    out = {k: [] for k in PHYS_KEYS}
+    for j in joints_list:
+        s = stats(np.asarray(j, dtype=np.float32))[0]
+        for k in PHYS_KEYS:
+            out[k].append(s[k])
+    res = {f'raw_{k}': float(np.nanmean(v)) if v else float('nan') for k, v in out.items()}
+    res['ik_failures'] = float(failures)
+    return res
+
+
 def make_verifier(kind, tmr, mean, std):
     """kind: 'tmr' (max text-motion similarity) or 'tmr_phys' (rank sum: TMR counts as much as
     foot sliding, floating and jerk together). Returns verifier(samples, y_rep, n, b)."""

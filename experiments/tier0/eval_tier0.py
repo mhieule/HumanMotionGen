@@ -55,7 +55,7 @@ from data_loaders.humanml.motion_loaders.model_motion_loaders import get_mdm_loa
 from data_loaders.humanml.networks.evaluator_wrapper import EvaluatorMDMWrapper  # noqa: E402
 from eval.eval_humanml import evaluate_matching_score, evaluate_fid, evaluate_diversity  # noqa: E402
 from guidance import GuidedModel, BestOfNDiffusion  # noqa: E402
-from scoring import TMRScorer, make_verifier, physics, PHYS_KEYS  # noqa: E402
+from scoring import TMRScorer, make_verifier, physics, raw_physics, PHYS_KEYS  # noqa: E402
 
 torch.multiprocessing.set_sharing_strategy('file_system')
 # PyTorch's memory-efficient attention kernel is wrong on the lab PC's GPU (see
@@ -147,6 +147,10 @@ def main():
                 return orig_forward(x, timesteps, y)
             gm.forward = counting_forward
 
+            raw_log = getattr(diffusion, 'raw_xyz', None)   # E007 (--motion_rep xyz): raw joints before IK
+            if raw_log is not None:
+                raw_log.clear()
+                fail0 = diffusion.ik_failures
             torch.cuda.synchronize()
             t0 = time.time()
             motion_loader, _ = get_mdm_loader(args, model=gm, diffusion=sampler, batch_size=32,
@@ -170,6 +174,9 @@ def main():
             raw = torch.tensor(np.stack([g['motion'] for g in gens]), device=dev) * std + mean
             lens = torch.tensor([int(g['length']) for g in gens], device=dev)
             ex = extra_metrics(tmr, raw, lens, [g['caption'] for g in gens])
+            if raw_log is not None:
+                ex.update(raw_physics(raw_log, diffusion.ik_failures - fail0))
+                raw_log.clear()
             print('extras', ex, file=f, flush=True)
 
             per_rep['matching'].append(mat['vald']); per_rep['r_precision'].append(rprec['vald'])
@@ -177,7 +184,7 @@ def main():
             per_rep['gt_matching'].append(mat['ground truth']); per_rep['gt_diversity'].append(div['ground truth']); per_rep['gt_r_precision'].append(rprec['ground truth'])
             per_rep['sample_sec'].append(sample_sec); per_rep['nfe_per_motion'].append(nfe_per_motion)
             for k, v in ex.items():
-                per_rep[k].append(v)
+                per_rep.setdefault(k, []).append(v)
 
             result['reps_done'] = rep + 1
             result['metrics'] = {k: summarize(v) for k, v in per_rep.items() if v}

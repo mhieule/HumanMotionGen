@@ -119,6 +119,9 @@ def to_tensorboard(ev, job):
                        ('Physics/bone_cm', 'bone_cm'), ('Eval/fid_ci95', None)]:
             if k is None or k in m:  # bone_cm: from E006 on
                 tb.add_scalar(tag, r['metrics']['fid']['ci95'] if k is None else m[k], step)
+        for k, v in m.items():  # E007: physics of the raw joints before IK, and IK failures
+            if k.startswith('raw_') or k == 'ik_failures':
+                tb.add_scalar(f'PhysicsRaw/{k}', v, step)
 
 
 def done(job):

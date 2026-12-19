@@ -46,6 +46,9 @@ def physics(base, bone_from_npz=False):
         A = None
         for key, v in sc.items():
             for k in PHYS:
+                if f'raw_{k}' in v:   # E007: physics of the raw joints before IK
+                    vals.setdefault(f'raw_{k}', []).append(v[f'raw_{k}'])
+            for k in PHYS:
                 if k in v and not (k == 'bone_cm' and bone_from_npz):
                     vals[k].append(v[k])
                 elif k == 'bone_cm':
