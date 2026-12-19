@@ -92,3 +92,139 @@ class XyzNorm:
 
     def denorm(self, x):
         return x * self.std.to(x.device) + self.mean.to(x.device)
+
+
+def _ik_one(joints):
+    return xyz_to_hml(joints)
+
+
+# ---------------------------------------------------------------- diffusion wrapper
+_POOL = None
+
+
+def _pool():
+    """Persistent CPU pool for IK (spawn: the parent holds CUDA; workers never touch it)."""
+    global _POOL
+    if _POOL is None:
+        n = int(os.environ.get('E007_IK_WORKERS', min(8, os.cpu_count() or 1)))
+        _POOL = mproc.get_context('spawn').Pool(n, initializer=setup_process_file) if n > 1 else False
+    return _POOL
+
+
+def xyz_diffusion(diffusion, xyz_norm=None):
+    """Wrap one (possibly noise-scaled) diffusion object for --motion_rep xyz (instance attributes only)."""
+    xyz_norm = xyz_norm or XyzNorm()
+    m263 = torch.from_numpy(np.load(MDM / 'dataset/HumanML3D/Mean.npy')).float()
+    s263 = torch.from_numpy(np.load(MDM / 'dataset/HumanML3D/Std.npy')).float()
+    inner_losses, inner_p, inner_ddim = diffusion.training_losses, diffusion.p_sample_loop, diffusion.ddim_sample_loop
+
+    def encode(x263):
+        """normalised 263-D [B, 263, 1, T] -> normalised XYZ [B, 66, 1, T]."""
+        raw = x263.squeeze(2).permute(0, 2, 1) * s263.to(x263.device) + m263.to(x263.device)
+        return xyz_norm.norm(hml_to_xyz(raw)).permute(0, 2, 1).unsqueeze(2).contiguous()
+
+    def decode(xn, lengths):
+        """normalised XYZ [B, 66, 1, T] -> normalised 263-D [B, 263, 1, T] (IK on valid frames, zero padded).
+        Appends the raw joints of every sample to diffusion.raw_xyz; failed samples -> zeros, counted."""
+        B, _, _, T = xn.shape
+        joints = xyz_norm.denorm(xn.squeeze(2).permute(0, 2, 1).float()).view(B, T, N_JOINTS, 3).cpu().numpy()
+        lengths = [int(l) for l in lengths]
+        parts = [np.ascontiguousarray(joints[i, :lengths[i]]) for i in range(B)]
+        pool = _pool()
+        res = pool.map(_ik_one, parts, chunksize=max(1, B // 32)) if pool else [_ik_one(p) for p in parts]
+        out = torch.zeros(B, T, 263)
+        for i, v in enumerate(res):
+            diffusion.raw_xyz.append(parts[i].astype(np.float32))
+            if v is None:
+                diffusion.ik_failures += 1
+                continue
+            out[i, :lengths[i]] = (torch.from_numpy(v) - m263) / s263
+        return out.permute(0, 2, 1).unsqueeze(2).to(xn.device)
+
+    def training_losses(model, x_start, t, model_kwargs=None, noise=None, dataset=None):
+        assert not any(getattr(diffusion, k) for k in ('lambda_rcxyz', 'lambda_vel', 'lambda_vel_rcxyz', 'lambda_fc',
+                                                          'lambda_root_vel', 'lambda_target_loc')), \
+            'geometric losses assume the 263-D layout; not supported with --motion_rep xyz'
+        assert x_start.shape[1] == 263, x_start.shape
+        return inner_losses(model, encode(x_start), t, model_kwargs=model_kwargs, noise=noise, dataset=dataset)
+
+    def sampler(inner):
+        def loop(model, shape, *args, **kw):
+            assert not args, 'pass sampler options by keyword'
+            assert kw.get('clip_denoised') is False and kw.get('denoised_fn') is None, 'pass clip_denoised=False'
+            assert kw.get('init_image') is None and not kw.get('skip_timesteps'), 'editing not supported'
+            assert kw.get('dump_steps') is None, 'dump_steps not supported with --motion_rep xyz'
+            assert kw.get('noise') is None, 'initial noise would be in XYZ space; not supported'
+            assert shape[1] in (263, N_FEAT), shape
+            y = (kw.get('model_kwargs') or {}).get('y', {})
+            B, T = shape[0], shape[-1]
+            if 'lengths' in y:
+                lengths = y['lengths'].tolist() if torch.is_tensor(y['lengths']) else list(y['lengths'])
+            elif 'mask' in y:
+                lengths = y['mask'].reshape(B, -1).sum(1).tolist()
+            else:
+                lengths = [T] * B
+            xn = inner(model, (B, N_FEAT) + tuple(shape[2:]), **kw)
+            return decode(xn, lengths)
+        return loop
+
+    diffusion.training_losses = training_losses
+    diffusion.p_sample_loop = sampler(inner_p)
+    diffusion.ddim_sample_loop = sampler(inner_ddim)
+    diffusion.encode, diffusion.decode = encode, decode
+    diffusion.motion_rep = 'xyz'
+    diffusion.raw_xyz = []
+    diffusion.ik_failures = 0
+    return diffusion
+
+
+def install():
+    """Called by text_store.install() after noise_scale.install(); idempotent."""
+    global _installed
+    if _installed:
+        return
+    import utils.parser_util as parser_util
+    import utils.model_util as model_util
+    from model.mdm import MDM as MDMModel
+
+    stock_add_model_options = parser_util.add_model_options
+
+    def add_model_options(parser):
+        stock_add_model_options(parser)
+        group = next(g for g in parser._action_groups if g.title == 'model')
+        group.add_argument('--motion_rep', default='hml', choices=['hml', 'xyz'],
+                           help='E007: hml = 263-D features (stock); xyz = the network sees normalised global joint '
+                                'positions (22x3), converted from/to 263-D at the diffusion boundary')
+
+    parser_util.add_model_options = add_model_options
+
+    stock_get_model_args = model_util.get_model_args
+
+    def get_model_args(args, data):
+        out = stock_get_model_args(args, data)
+        rep = getattr(args, 'motion_rep', 'hml')
+        if rep == 'xyz':
+            assert out['njoints'] == 263, 'xyz is defined for HumanML3D only'
+            out['njoints'] = N_FEAT
+            out['motion_rep'] = rep
+        return out
+
+    model_util.get_model_args = get_model_args
+
+    stock_create = model_util.create_gaussian_diffusion   # the noise-scale wrapper
+
+    def create_gaussian_diffusion(args):
+        d = stock_create(args)
+        return xyz_diffusion(d) if getattr(args, 'motion_rep', 'hml') == 'xyz' else d
+
+    model_util.create_gaussian_diffusion = create_gaussian_diffusion
+
+    stock_init = MDMModel.__init__
+
+    def __init__(self, *args, motion_rep='hml', **kwargs):
+        stock_init(self, *args, **kwargs)
+        if motion_rep == 'xyz':
+            self.register_buffer('motion_rep_xyz', torch.tensor(1.0))
+
+    MDMModel.__init__ = __init__
+    _installed = True

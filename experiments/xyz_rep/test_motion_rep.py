@@ -86,5 +86,206 @@ def test_X2_stats():
            f'independent full recompute: mean max |Δ| {dm:.1e} m, std max rel Δ {ds:.1e}'
 
 
+# ---------------------------------------------------------------- Task 2: option, wrapper, guards
+from utils.fixseed import fixseed  # noqa: E402
+from utils.model_util import create_model_and_diffusion, load_model_wo_clip  # noqa: E402
+from utils.sampler_util import ClassifierFreeSampleModel  # noqa: E402
+from data_loaders.tensors import collate  # noqa: E402
+
+E006_ARGS = json.loads((ROOT / 'mdm_assets/save/E006_noise_scale5/args.json').read_text())
+NO_DATA = SimpleNamespace(dataset=SimpleNamespace())
+_CAPS = json.loads((ROOT / 'mdm_assets/text_store/qwen3-emb-4b/tokens/pca512/captions.json').read_text())
+TEXTS = [next(c for c in _CAPS if 'sits down' in c), next(c for c in _CAPS if 'kicks' in c and 'right' in c)]
+
+
+def build(rep='xyz', s=5.0, seed=10):
+    fixseed(seed)
+    a = {**E006_ARGS, 'noise_scale': s, 'motion_rep': rep}
+    if rep is None:
+        a.pop('motion_rep')
+    return create_model_and_diffusion(SimpleNamespace(**a), NO_DATA)
+
+
+def _y(lengths=(196, 40)):
+    _, kw = collate([{'inp': torch.zeros(263, 1, 196), 'tokens': None, 'lengths': n, 'text': t}
+                     for n, t in zip(lengths, TEXTS)])
+    return {k: v.to(DEV) if torch.is_tensor(v) else v for k, v in kw['y'].items()}
+
+
+class Spy(torch.nn.Module):
+    """Records the network input and returns a fixed prediction (or a function of the input)."""
+    def __init__(self, pred):
+        super().__init__()
+        self.pred, self.seen = pred, None
+        self.anchor = torch.nn.Parameter(torch.zeros(1, device=DEV))  # the sampler reads the device from it
+        self.model = SimpleNamespace(rot2xyz=None, pose_rep=None, translation=None, glob=None)
+
+    def forward(self, x, t, y=None):
+        self.seen = x.clone()
+        return self.pred(x) if callable(self.pred) else self.pred
+
+    def encode_text(self, texts):  # p_sample_loop encodes the captions once before the loop
+        return None
+
+
+def _real_batch(split='test', n=2, lengths=None):
+    """Denormalised real clips padded to 196 frames: raw [n, 196, 263] (zeros after each length), lengths."""
+    clips = _clips(split, n, min_len=max(lengths) if lengths else 40, seed=3)
+    lengths = lengths or [len(c) for c in clips]
+    raw = torch.zeros(n, 196, 263)
+    for i, (c, l) in enumerate(zip(clips, lengths)):
+        raw[i, :l] = torch.from_numpy(c[:l])
+    return raw, list(lengths)
+
+
+def _norm263(raw):
+    return (raw - torch.from_numpy(MEAN263)) / torch.from_numpy(STD263)
+
+
+def _to_mdm(x):  # [B, T, F] -> [B, F, 1, T]
+    return x.permute(0, 2, 1).unsqueeze(2).contiguous()
+
+
+def test_X0_off_is_unchanged():
+    """No option and --motion_rep hml: same weights, RNG, no buffer, the noise-scale methods untouched."""
+    m0, d0 = build(None); r0 = torch.get_rng_state()
+    m1, d1 = build('hml'); r1 = torch.get_rng_state()
+    assert torch.equal(r0, r1)
+    assert 'motion_rep_xyz' not in dict(m1.named_buffers())
+    s0, s1 = m0.state_dict(), m1.state_dict()
+    assert s0.keys() == s1.keys() and all(torch.equal(v, s1[k]) for k, v in s0.items())
+    assert m1.njoints == 263 and not hasattr(d1, 'motion_rep')
+    for f in ('training_losses', 'p_sample_loop', 'ddim_sample_loop'):
+        assert 'scale_diffusion' in getattr(d1, f).__qualname__, f   # the E006 wrapper, not ours
+    return 'no option == hml: identical weights, RNG, methods; njoints 263'
+
+
+def test_X4_lengths_and_shapes():
+    """Caller shape (B, 263, 1, T) -> (B, 263, 1, T); padding zero; raw joints per sample; loss ignores padding."""
+    m, d = build('xyz')
+    assert m.njoints == 66 and 'motion_rep_xyz' in dict(m.named_buffers())
+    m.to(DEV); m.eval()   # MDM._apply returns None, so .to() cannot be chained
+    cfg = ClassifierFreeSampleModel(m).to(DEV).eval()
+    y = _y((196, 40)); y['scale'] = torch.full((2,), 2.5, device=DEV)
+    d.raw_xyz.clear()
+    with torch.no_grad():
+        out = d.p_sample_loop(cfg, (2, 263, 1, 196), clip_denoised=False, model_kwargs={'y': y}, progress=False)
+    assert out.shape == (2, 263, 1, 196) and out.device.type == 'cuda', out.shape
+    assert torch.equal(out[1, :, :, 40:], torch.zeros_like(out[1, :, :, 40:]))
+    assert [r.shape for r in d.raw_xyz] == [(196, 22, 3), (40, 22, 3)], [r.shape for r in d.raw_xyz]
+    # loss: padded frames (beyond the mask) do not count, whatever they contain
+    raw, lens = _real_batch('val', 2, [196, 60])
+    x_a = _norm263(raw)
+    x_b = x_a.clone(); x_b[1, 60:] = 1e3
+    yl = _y((196, 60))
+    t = torch.tensor([3, 40], device=DEV)
+    eps = torch.randn(2, 66, 1, 196, device=DEV)
+    pred = torch.randn(2, 66, 1, 196, device=DEV) * 0.2
+    la = d.training_losses(Spy(pred), _to_mdm(x_a).to(DEV), t, model_kwargs={'y': yl}, noise=eps)['loss']
+    lb = d.training_losses(Spy(pred), _to_mdm(x_b).to(DEV), t, model_kwargs={'y': yl}, noise=eps)['loss']
+    assert torch.allclose(la, lb), (la, lb)
+    return f'out {tuple(out.shape)}, padding zero, raw shapes ok, IK failures {d.ik_failures}; loss masked'
+
+
+def test_X5_composition_with_noise_scale():
+    """Network input = sqrt(abar) xyz/5 + sqrt(1-abar) eps; loss = 25 MSE(pred, xyz/5) on valid frames;
+    sampling: a model that always predicts z/5 returns process_file(xyz) as normalised 263-D."""
+    _, d = build('xyz', 5.0)
+    norm = motion_rep.XyzNorm()
+    raw, lens = _real_batch('val', 2, [196, 196])
+    z = _to_mdm(norm.norm(motion_rep.hml_to_xyz(raw))).to(DEV)          # normalised XYZ [2, 66, 1, 196]
+    y = _y((196, 196))
+    t = torch.tensor([3, 40], device=DEV)
+    eps = torch.randn_like(z)
+    pred = torch.randn_like(z) * 0.2
+    spy = Spy(pred)
+    loss = d.training_losses(spy, _to_mdm(_norm263(raw)).to(DEV), t, model_kwargs={'y': y}, noise=eps)['loss']
+    ab = torch.tensor(d.alphas_cumprod, device=DEV, dtype=torch.float32)[t].view(-1, 1, 1, 1)
+    want_in = ab.sqrt() * z / 5 + (1 - ab).sqrt() * eps
+    err_in = float((spy.seen - want_in).abs().max())
+    assert err_in < 1e-4, err_in
+    want = 25 * ((pred - z / 5) ** 2).mean(dim=(1, 2, 3))
+    assert torch.allclose(loss, want, rtol=1e-4), (loss, want)
+    d.raw_xyz.clear()
+    with torch.no_grad():
+        out = d.p_sample_loop(Spy(lambda x: z / 5), (2, 263, 1, 196), clip_denoised=False,
+                              model_kwargs={'y': y}, progress=False)
+    want263 = torch.stack([_norm263(torch.from_numpy(motion_rep.xyz_to_hml(
+        motion_rep.hml_to_xyz(raw[i]).view(-1, 22, 3).numpy()))) for i in range(2)])
+    err = float((out.cpu() - _to_mdm(want263)).abs().max())
+    assert err < 1e-3, err
+    return f'input exact ({err_in:.1e}), loss = 25 MSE; sample = IK(5 x z/5): max |Δ| {err:.1e}'
+
+
+def test_X6_guards():
+    """Checkpoints do not mix; unsupported sampler options and geometric losses refused."""
+    out = []
+    mx, mh, mx1 = build('xyz', 5.0)[0], build('hml', 5.0)[0], build('xyz', 1.0)[0]
+    for src, dst, name in [(mx, mh, 'xyz -> hml'), (mh, mx, 'hml -> xyz'), (mx, mx1, 'xyz s=5 -> xyz s=1')]:
+        try:
+            load_model_wo_clip(dst, {k: v.clone() for k, v in src.state_dict().items()})
+        except (AssertionError, RuntimeError):
+            out.append(f'{name} refused')
+            continue
+        raise AssertionError(f'{name}: loaded')
+    m, d = build('xyz', 1.0)
+    shape, y = (2, 263, 1, 196), _y()
+    for kw, name in [({}, 'clip_denoised default'), ({'clip_denoised': False, 'dump_steps': [1]}, 'dump_steps'),
+                     ({'clip_denoised': False, 'init_image': torch.zeros(shape)}, 'init_image')]:
+        try:
+            d.p_sample_loop(Spy(torch.zeros(2, 66, 1, 196, device=DEV)), shape, model_kwargs={'y': y}, **kw)
+        except AssertionError:
+            out.append(f'{name} refused')
+            continue
+        raise AssertionError(f'{name}: accepted')
+    d.lambda_vel = 1.0
+    try:
+        d.training_losses(Spy(torch.zeros(2, 66, 1, 196, device=DEV)), torch.zeros(2, 263, 1, 196, device=DEV),
+                          torch.tensor([0, 0], device=DEV), model_kwargs={'y': y})
+    except AssertionError:
+        out.append('geometric loss refused (s=1)')
+    else:
+        raise AssertionError('geometric loss accepted')
+    return '; '.join(out)
+
+
+def test_X3lite_roundtrip_via_wrapper():
+    """32 real test clips through the wrapper's output path == roundtrip_check.roundtrip (E006-0)."""
+    import roundtrip_check as rc
+    rc.setup_process_file()
+    _, d = build('xyz', 1.0)
+    norm = motion_rep.XyzNorm()
+    clips = _clips('test', 32, seed=5)
+    worst = 0.0
+    for k in range(0, 32, 16):
+        part = clips[k:k + 16]
+        raw = torch.zeros(len(part), 196, 263)
+        for i, c in enumerate(part):
+            raw[i, :len(c)] = torch.from_numpy(c)
+        lens = [len(c) for c in part]
+        z = _to_mdm(norm.norm(motion_rep.hml_to_xyz(raw))).to(DEV)
+        out = d.decode(z, lens).cpu()
+        for i, c in enumerate(part):
+            want = _norm263(torch.from_numpy(rc.roundtrip(c)))
+            worst = max(worst, float((out[i, :, 0, :len(c)].T - want).abs().max()))
+    assert worst < 1e-3, worst
+    return f'32 test clips, max |wrapper - roundtrip| = {worst:.1e} (normalised units)'
+
+
+def test_ik_failure_does_not_crash():
+    """Non-finite or degenerate XYZ -> that sample comes back as zeros and is counted; others unaffected."""
+    _, d = build('xyz', 1.0)
+    norm = motion_rep.XyzNorm()
+    raw, _ = _real_batch('val', 1, [120])
+    good = norm.norm(motion_rep.hml_to_xyz(raw))[0]
+    z = torch.stack([good, torch.full_like(good, float('nan')), norm.norm(torch.zeros_like(good))])
+    before = d.ik_failures
+    out = d.decode(_to_mdm(z).to(DEV), [120, 120, 120]).cpu()
+    assert d.ik_failures - before == 2, d.ik_failures - before
+    assert torch.equal(out[1], torch.zeros_like(out[1])) and torch.equal(out[2], torch.zeros_like(out[2]))
+    assert out[0, :, :, :120].abs().sum() > 0
+    return 'NaN and all-zero joints -> zeros, 2 failures counted; good sample intact'
+
+
 if __name__ == '__main__':
     run(globals(), 'xyz')

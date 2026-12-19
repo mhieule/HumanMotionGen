@@ -133,10 +133,10 @@ def install(allow_extras=False):
 def _install_tokens(allow_extras):
     """E005b: also add --text_tokens (experiments/text_tokens/text_tokens.py); E005c: --text_proj
     (experiments/text_proj/text_proj.py); E005d: --text_xattn (experiments/text_xattn/text_xattn.py);
-    E006: --noise_scale (experiments/noise_scale/noise_scale.py).
+    E006: --noise_scale (experiments/noise_scale/noise_scale.py); E007: --motion_rep (experiments/xyz_rep/motion_rep.py).
     All off by default."""
     import sys
-    for d in ('text_tokens', 'text_proj', 'text_xattn', 'noise_scale'):
+    for d in ('text_tokens', 'text_proj', 'text_xattn', 'noise_scale', 'xyz_rep'):
         d = str(Path(__file__).resolve().parents[1] / d)
         if d not in sys.path:
             sys.path.insert(0, d)
@@ -148,3 +148,5 @@ def _install_tokens(allow_extras):
     text_xattn.install()
     import noise_scale
     noise_scale.install()
+    import motion_rep
+    motion_rep.install()
