@@ -287,6 +287,21 @@ def test_ik_failure_does_not_crash():
     return 'NaN and all-zero joints -> zeros, 2 failures counted; good sample intact'
 
 
+def test_X4b_fixed_263_noise_accepted():
+    """val_loss.py passes fixed noise shaped like the 263-D motion: its first 66 channels are used."""
+    _, d = build('xyz', 5.0)
+    raw, _ = _real_batch('val', 2, [196, 196])
+    x = _to_mdm(_norm263(raw)).to(DEV)
+    y = _y((196, 196))
+    t = torch.tensor([3, 40], device=DEV)
+    n263 = torch.randn(2, 263, 1, 196, device=DEV)
+    pred = torch.randn(2, 66, 1, 196, device=DEV) * 0.2
+    a = d.training_losses(Spy(pred), x, t, model_kwargs={'y': y}, noise=n263)['loss']
+    b = d.training_losses(Spy(pred), x, t, model_kwargs={'y': y}, noise=n263[:, :66].contiguous())['loss']
+    assert torch.equal(a, b), (a, b)
+    return '263-channel noise -> first 66 channels, identical loss'
+
+
 # ---------------------------------------------------------------- Task 3: raw-XYZ physics
 def test_X3b_raw_metrics_only_for_xyz():
     """raw_* physics: computed from diffusion.raw_xyz when present (benchmark, checks), aggregated by run_checks,

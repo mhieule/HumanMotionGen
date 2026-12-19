@@ -146,6 +146,8 @@ def xyz_diffusion(diffusion, xyz_norm=None):
                                                           'lambda_root_vel', 'lambda_target_loc')), \
             'geometric losses assume the 263-D layout; not supported with --motion_rep xyz'
         assert x_start.shape[1] == 263, x_start.shape
+        if noise is not None and noise.shape[1] == 263:   # val_loss.py's fixed noise: keep it fixed, use 66 channels
+            noise = noise[:, :N_FEAT].contiguous()
         return inner_losses(model, encode(x_start), t, model_kwargs=model_kwargs, noise=noise, dataset=dataset)
 
     def sampler(inner):
