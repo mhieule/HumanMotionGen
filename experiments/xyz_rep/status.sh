@@ -9,7 +9,7 @@ echo "== E007 (XYZ, s=5) vs E006 (263-D, s=5) — $(date '+%F %T')"
 for s in e007-train e007-eval e007-tb; do
     tmux has-session -t $s 2>/dev/null && printf '%-12s alive\n' $s || printf '%-12s NOT RUNNING\n' $s
 done
-[ -f $run/DONE ] && echo "FINISHED $(cat $run/DONE): see experiments/noise_scale/RESULTS.md"
+[ -f $run/DONE ] && echo "FINISHED $(cat $run/DONE): see experiments/xyz_rep/RESULTS.md"
 [ -s $run/restarts.log ] && { echo "-- training restarts:"; tail -3 $run/restarts.log; }
 [ -s $run/train.stderr.log ] && grep -q "Error\|Traceback" $run/train.stderr.log && \
     { echo "-- last error in train.stderr.log:"; grep -B2 -A3 "Error" $run/train.stderr.log | tail -6; }
