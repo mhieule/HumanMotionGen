@@ -17,6 +17,11 @@ FPS = 20
 ROOT, FEET = 0, [10, 11]          # pelvis; left/right foot (toe-base) joints
 CONTACT_H = 0.05                  # foot counts as planted below 5 cm ...
 CONTACT_V = 0.5                   # ... unless it moves faster than 0.5 m/s (swing phase)
+# HumanML3D's skeleton: every clip is retargeted to one skeleton, so real bone lengths are constant
+# (measured on 200 train clips: spread < 1e-6 m). Parent of each joint and the bone lengths in metres.
+PARENT = [-1, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 12, 13, 14, 16, 17, 18, 19]
+BONE_M = np.array([0.1031, 0.1099, 0.1316, 0.3936, 0.3902, 0.1432, 0.4324, 0.4256, 0.0574, 0.1434, 0.1494,
+                   0.2194, 0.1375, 0.1434, 0.1030, 0.1316, 0.1230, 0.2568, 0.2631, 0.2660, 0.2699])
 
 
 def stats(j):
@@ -57,16 +62,20 @@ def stats(j):
     # Jitter: mean jerk magnitude over all joints.
     jerk = np.linalg.norm(np.diff(j, n=3, axis=0), axis=2).mean() * FPS ** 3
 
+    # Skeleton: mean |bone length - HumanML3D bone length| over bones and frames (0 for real motion).
+    bones = np.linalg.norm(j[:, 1:] - j[:, PARENT[1:]], axis=2)
+    bone_cm = np.abs(bones - BONE_M).mean() * 100
+
     return dict(path_m=path_len, turn_deg=turn, closure_m=np.linalg.norm(root[-1] - root[0]),
                 radius_m=radius, fit_err_m=fit_err, float_pct=float_pct, sink_cm=sink_cm,
-                slide_cms=slide_cms, slide_pct=slide_pct, jerk=jerk), root
+                slide_cms=slide_cms, slide_pct=slide_pct, jerk=jerk, bone_cm=bone_cm), root
 
 
 COLS = [('path_m', 'path m', '{:6.2f}'), ('turn_deg', 'turn deg', '{:8.0f}'),
         ('closure_m', 'end-start m', '{:11.2f}'), ('radius_m', 'radius m', '{:8.2f}'),
         ('fit_err_m', 'circle err m', '{:12.2f}'), ('float_pct', 'float %', '{:7.0f}'),
         ('sink_cm', 'sink cm', '{:7.1f}'), ('slide_cms', 'slide cm/s', '{:10.1f}'),
-        ('slide_pct', 'slide>10 %', '{:10.0f}'), ('jerk', 'jerk m/s3', '{:9.0f}')]
+        ('slide_pct', 'slide>10 %', '{:10.0f}'), ('jerk', 'jerk m/s3', '{:9.0f}'), ('bone_cm', 'bone cm', '{:7.2f}')]
 
 
 def row(name, s):

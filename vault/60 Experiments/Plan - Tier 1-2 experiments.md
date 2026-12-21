@@ -32,7 +32,7 @@ All on MDM's code base unless noted; 263-D HumanML3D; val split for decisions; 2
 | **E004** | Flow matching vs. diffusion | (a) DDPM x₀ (= E003) · (b) FM, predict x₀, **v-loss** · (c) FM, predict v | 2 runs | FID clearly lower at equal steps, or same FID with ≤ 10 sampling steps |
 | **E005** | Noise scale on raw 263-D | FM-x₀ with source scale s ∈ {1, 3, 5}; plus logit-normal t vs. uniform at best s | 3 runs | FID gain > CI; check joint artefacts visually (Simon's concern) |
 | **E006** | **Group timesteps (cheap latent)** | Patchify 2 / 4 frames per token (RawMo-style), best objective from E004–E005 | 2 runs | Equal or better FID at ≥ 2× faster training/sampling |
-| **E007** | Learning rate | {5e-5, 1e-4 (MDM), 2e-4, 4e-4} + warmup 2k, cosine decay; on the best config | 3–4 runs (can stop at 100k) | Best val FID curve; adopt for all later runs |
+| **E007 → renumber** (E007 is now XYZ, see [[Research - Motion representation]]) | Learning rate | {5e-5, 1e-4 (MDM), 2e-4, 4e-4} + warmup 2k, cosine decay; on the best config | 3–4 runs (can stop at 100k) | Best val FID curve; adopt for all later runs |
 | **E008** | **Learned latent (MotionHiFlow-style)** | Stage 1: VAE on 263-D, 4× temporal, 6 body-part latents, KL 1e-4, 32-D; report recon FID + latent spectrum. Stage 2: DiT + FM in latent | VAE ~1 run + 1–2 gen runs | Beats E006 FID; else report why (recon cap, spectrum) |
 | **E009** | Text encoder | (a) CLIP pooled (MDM) · (b) CLIP **token-level** via cross-attn / adaLN · (c) T5-base / similar token encoder | 2 runs | R-precision gain without FID loss; faster convergence |
 

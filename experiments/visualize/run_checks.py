@@ -9,7 +9,8 @@ sample_checkpoints.py, which seeds every (prompt set, seed) the same way at ever
 every run, so results are paired across checkpoints and runs. Then applies the joint checks
 (checks.py, order_checks.py) and writes <run>/checks/s<step>.json:
     {"step", "complete": true, "seconds", "prompts": {key: {"pass": [10 x bool|null], "tmr": [10 x float]}},
-     "order": {...}, "pooled": {"prompts": pass rate, "order": pass rate}, "tmr_mean": {...}}
+     "order": {...}, "pooled": {"prompts": pass rate, "order": pass rate}, "tmr_mean": {...},
+     "physics": {"jerk", "slide_cms", "float_pct", "bone_cm": mean over all 300 samples of both sets}}
 Samples stay in <run>/checks/s<step>/{prompts,order}/ (samples.npz, scores.json).
 """
 import argparse
@@ -29,6 +30,32 @@ from order_checks import run_order_check  # noqa: E402
 SETS = {'prompts': (ROOT / 'experiments/visualize/prompts.json', run_check),
         'order': (ROOT / 'experiments/text_tokens/order_prompts.json', run_order_check)}
 SEEDS = list(range(10))
+PHYS = ['jerk', 'slide_cms', 'float_pct', 'bone_cm']
+
+
+def physics(base, bone_from_npz=False):
+    """Mean physics stats over the samples of both sets (scores.json; computed on float32 joints).
+    Checks sampled before E006 have no bone_cm in scores.json: it is computed from samples.npz then
+    (float16 joints, 1 mm precision, fine for a cm-scale mean); bone_from_npz=True does that for every run,
+    so runs before and after E006 are compared on the same footing."""
+    sys.path.insert(0, str(ROOT / 'scripts'))
+    from motion_stats import PARENT, BONE_M
+    vals = {k: [] for k in PHYS}
+    for name in SETS:
+        sc = json.loads((base / name / 'scores.json').read_text())['samples']
+        A = None
+        for key, v in sc.items():
+            for k in PHYS:
+                if f'raw_{k}' in v:   # E007: physics of the raw joints before IK
+                    vals.setdefault(f'raw_{k}', []).append(v[f'raw_{k}'])
+            for k in PHYS:
+                if k in v and not (k == 'bone_cm' and bone_from_npz):
+                    vals[k].append(v[k])
+                elif k == 'bone_cm':
+                    A = np.load(base / name / 'samples.npz') if A is None else A
+                    j = A[key].astype(np.float32)
+                    vals[k].append(float(np.abs(np.linalg.norm(j[:, 1:] - j[:, PARENT[1:]], axis=2) - BONE_M).mean() * 100))
+    return {k: float(np.nanmean(v)) for k, v in vals.items() if v}
 
 
 def evaluate(d, check):
@@ -63,12 +90,14 @@ def main():
     res['pooled'] = {n: float(np.mean([p for v in res[n].values() for p in v['passed'] if p is not None]))
                      for n in SETS}
     res['tmr_mean'] = {n: float(np.mean([t for v in res[n].values() for t in v['tmr']])) for n in SETS}
+    res['physics'] = physics(base)
     res['seconds'] = round(time.time() - t0, 1)
     res['complete'] = True
     out = a.run / 'checks' / f's{a.step:09d}.json'
     out.write_text(json.dumps(res, indent=1))
     print(f'step {a.step}: prompt checks {res["pooled"]["prompts"]:.0%}, order {res["pooled"]["order"]:.0%}, '
-          f'TMR {res["tmr_mean"]["prompts"]:.3f} / {res["tmr_mean"]["order"]:.3f} ({res["seconds"]} s) -> {out}')
+          f'TMR {res["tmr_mean"]["prompts"]:.3f} / {res["tmr_mean"]["order"]:.3f}, '
+          f'jerk {res["physics"]["jerk"]:.0f}, bone {res["physics"]["bone_cm"]:.2f} cm ({res["seconds"]} s) -> {out}')
 
 
 if __name__ == '__main__':

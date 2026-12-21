@@ -95,6 +95,8 @@ def to_tensorboard(ev, job):
             for n in ('prompts', 'order'):
                 tb.add_scalar(f'Checks/{n}_pass', r['pooled'][n], step)
                 tb.add_scalar(f'Checks/{n}_tmr', r['tmr_mean'][n], step)
+            for k, v in r.get('physics', {}).items():  # from E006 on
+                tb.add_scalar(f'Checks/{k}', v, step)
         return
     if '/val_loss/' in str(job['out']):
         for w in ['raw', 'ema']:
@@ -114,8 +116,12 @@ def to_tensorboard(ev, job):
         for tag, k in [('Eval/fid', 'fid'), ('Eval/mm_dist', 'matching'), ('Eval/diversity', 'diversity'),
                        ('Eval/tmr_sim', 'tmr_sim'), ('Physics/foot_slide_cm_s', 'slide_cms'),
                        ('Physics/floating_pct', 'float_pct'), ('Physics/jerk', 'jerk'),
-                       ('Eval/fid_ci95', None)]:
-            tb.add_scalar(tag, r['metrics']['fid']['ci95'] if k is None else m[k], step)
+                       ('Physics/bone_cm', 'bone_cm'), ('Eval/fid_ci95', None)]:
+            if k is None or k in m:  # bone_cm: from E006 on
+                tb.add_scalar(tag, r['metrics']['fid']['ci95'] if k is None else m[k], step)
+        for k, v in m.items():  # E007: physics of the raw joints before IK, and IK failures
+            if k.startswith('raw_') or k == 'ik_failures':
+                tb.add_scalar(f'PhysicsRaw/{k}', v, step)
 
 
 def done(job):

@@ -44,7 +44,7 @@ DATA = Path('dataset/HumanML3D')
 def phys(j):
     s = stats(j)
     s = s[0] if isinstance(s, tuple) else s
-    return {k: float(s[k]) for k in ['slide_cms', 'float_pct', 'jerk', 'turn_deg', 'path_m']}
+    return {k: float(s[k]) for k in ['slide_cms', 'float_pct', 'jerk', 'bone_cm', 'turn_deg', 'path_m']}
 
 
 def main():
@@ -98,6 +98,9 @@ def main():
         load_model_wo_clip(model, ckpt['model_avg' if a.weights == 'ema' else 'model'])
         for seed in a.seeds:
             torch.manual_seed(seed)
+            rawx = getattr(diffusion, 'raw_xyz', None)   # E007 (--motion_rep xyz): raw joints before IK
+            if rawx is not None:
+                rawx.clear()
             with torch.no_grad():
                 s = diffusion.p_sample_loop(cfg, shape, clip_denoised=False, model_kwargs={'y': y},
                                             progress=False)
@@ -108,6 +111,9 @@ def main():
                 n = lengths[i]
                 out[f'{step}/{seed}/{p["key"]}'] = joints[i, :n].astype(np.float16)  # mm precision, halves the file
                 scores['samples'][f'{step}/{seed}/{p["key"]}'] = dict(tmr=float(sims[i]), **phys(joints[i, :n]))
+                if rawx is not None:
+                    scores['samples'][f'{step}/{seed}/{p["key"]}'].update(
+                        {f'raw_{k}': v for k, v in phys(rawx[i][:n]).items()})
             print(f'{step:>7} seed {seed}: TMR {sims.mean():.3f}', flush=True)
 
     a.out.mkdir(parents=True, exist_ok=True)
