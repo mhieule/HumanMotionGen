@@ -42,6 +42,15 @@ Full details: [[Meeting 06]].
 | **E006c** | s = 5 removes all low-noise steps (see below). Feet need those steps. | E005d + s = 2.5 (SNR ÷ 6.25). | ❌ narrowly. FID 0.227. Foot sliding +0.36. |
 | **E007** | Two papers report XYZ better than 263-D, with high noise. | Network predicts 22×3 joint positions, s = 5. IK converts back to 263-D for eval (floor FID 0.0004). | ❌ FID 0.665, order checks 65%, foot sliding 15.8. |
 
+**E005d setup: word tokens through cross-attention (LingBot / Wan style)**
+
+![[99 Attachments/meeting07/e005d_xattn.png]]
+
+- The sequence holds only the cond token and the frames, as in stock MDM.
+- Each of the 8 layers gets a new cross-attention block between self-attention and FFN. The frames are the queries. The word tokens are the keys and values.
+- The word tokens are fixed context. They are the same in every layer, and the frames do not change them.
+- All stock MDM weights stay unchanged. The 8 new blocks start from their own seed, so data order and other weights match E005b.
+
 **Why the noise level matters (discrete 50-step schedule):**
 
 | | SNR at the last step | steps with SNR > 30 |
