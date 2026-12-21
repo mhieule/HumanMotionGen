@@ -1,4 +1,4 @@
-"""E006 (noise scale s=5) vs E005d (s=1, same model). Spec section 5. Run from the repo root:
+"""E006 (noise scale s=5) vs E005d (s=1, same model); with --run/--name/--s also E006c (s=2.5). Run from the repo root:
     baselines/mdm/.venv/bin/python experiments/noise_scale/compare.py            # RESULTS.md + plots/compare.png
     baselines/mdm/.venv/bin/python experiments/noise_scale/compare.py --brief    # short summary (status.sh)
 Safe at any time: interim while the run is going, final once the 170k-200k window and the test split exist.
@@ -25,6 +25,7 @@ METRICS = {**METRICS, 'jerk': ('Jerk m/s³', lambda m: m['jerk']['values'], Fals
            'float': ('Floating %', lambda m: m['float_pct']['values'], False)}
 _e.METRICS = METRICS   # window_rows reads the module's METRICS
 B, C = SAVE / 'E005d_qwen4b_xattn', SAVE / 'E006_noise_scale5'
+NAME, S = 'E006', '5'   # the new run; main() resets these (and C, LABEL, SPEC) from --run/--name/--s (E006c: s=2.5)
 LABEL = {'E005b': 'E005d (s=1)', 'E005d': 'E006 (s=5)'}   # keys kept from the E005d script: E005b = reference, E005d = new
 WINDOW = [170_000, 180_000, 190_000, 200_000]
 CHECK_WINDOW = list(range(170_000, 200_001, 5_000))
@@ -119,7 +120,8 @@ def fmt_check_rows(rows):
 
 
 def step_rows(steps):
-    out = ['| step | prompt checks s=1 | s=5 | order checks s=1 | s=5 | TMR (prompts) s=1 | s=5 | jerk s=1 | s=5 | bone cm s=1 | s=5 |',
+    n = f's={S}'
+    out = [f'| step | prompt checks s=1 | {n} | order checks s=1 | {n} | TMR (prompts) s=1 | {n} | jerk s=1 | {n} | bone cm s=1 | {n} |',
            '|---|---|---|---|---|---|---|---|---|---|---|']
     for s in steps:
         rb, rc = checks(B, s), checks(C, s)
@@ -133,7 +135,7 @@ def step_rows(steps):
 
 def bench_rows(steps):
     keys = ['fid', 'r3', 'tmr', 'mm', 'slide', 'jerk']
-    out = ['| step | ' + ' | '.join(f'{METRICS[k][0]} s=1 | s=5' for k in keys) + ' | held-out loss s=1 | s=5 |',
+    out = ['| step | ' + ' | '.join(f'{METRICS[k][0]} s=1 | s={S}' for k in keys) + f' | held-out loss s=1 | s={S} |',
            '|' + '---|' * (1 + 2 * len(keys) + 2)]
     for s in steps:
         cells = []
@@ -149,7 +151,7 @@ def bench_rows(steps):
 
 
 def fmt_window(rows):
-    out = [f'| Metric | {LABEL["E005b"]} | {LABEL["E005d"]} | Δ E006−E005d [95% CI] | |', '|---|---|---|---|---|']
+    out = [f'| Metric | {LABEL["E005b"]} | {LABEL["E005d"]} | Δ {NAME}−E005d [95% CI] | |', '|---|---|---|---|---|']
     for r in rows:
         out.append(f"| {r['label']} | {r['a']:.3f} | {r['b']:.3f} | {r['d']:+.3f} [{r['lo']:+.3f}, {r['hi']:+.3f}] | {r['verdict']} |")
     return out
@@ -186,10 +188,21 @@ def plot(path, csteps, bsteps):
 
 
 def main():
+    global C, NAME, S, LABEL, SPEC
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', type=Path, default=ROOT / 'experiments/noise_scale/RESULTS.md')
     ap.add_argument('--brief', action='store_true')
+    ap.add_argument('--run', default='E006_noise_scale5', help='new run under mdm_assets/save')
+    ap.add_argument('--name', default='E006')
+    ap.add_argument('--s', default='5', help='its noise scale, as written in labels')
+    ap.add_argument('--spec', default=SPEC)
+    ap.add_argument('--plot', type=Path, default=ROOT / 'experiments/noise_scale/plots/compare.png')
+    ap.add_argument('--slide_rule', action='store_true',
+                    help='decision rule also counts foot sliding (benchmark window) as "worse" (E007 onwards)')
     a = ap.parse_args()
+    C, NAME, S, SPEC = SAVE / a.run, a.name, a.s, a.spec
+    LABEL = {'E005b': 'E005d (s=1)', 'E005d': f'{NAME} (s={S})'}
+    snr = f'{float(S) ** 2:g}'
     cs = [s for s in check_steps(C) if s in set(check_steps(B))]
     bs = [s for s in steps_of(C) if s in set(steps_of(B))]
     final_checks = all(s in cs for s in CHECK_WINDOW)
@@ -206,7 +219,7 @@ def main():
             print(f'\nchecks {cw} ({len(cwin)} checkpoints x 300 samples, paired with E005d):')
             print('\n'.join(fmt_check_rows(crows)))
         else:
-            print('no E006 checks yet')
+            print(f'no {NAME} checks yet')
         if bs:
             print('\n' + '\n'.join(bench_rows(bs)))
         if win_ok:
@@ -214,11 +227,11 @@ def main():
         return
 
     status = 'final' if (win_ok and final_checks) else 'INTERIM (run still going)'
-    lines = [f'# E006 vs E005d: noise scale s=5 vs s=1 (same model) — {status}', '',
+    lines = [f'# {NAME} vs E005d: noise scale s={S} vs s=1 (same model) — {status}', '',
              f'Generated {time.strftime("%Y-%m-%d %H:%M")} by `experiments/noise_scale/compare.py`; design: `{SPEC}`. '
              'Same model, seed, data order and starting weights; only the noise level the network sees changes '
-             '(every SNR / 25). One seed per run. Checks: 18 + 12 order prompts × seeds 0–9 every 5k, same noise in both runs.', '',
-             '![E006 vs E005d](plots/compare.png)', '']
+             f'(every SNR / {snr}). One seed per run. Checks: 18 + 12 order prompts × seeds 0–9 every 5k, same noise in both runs.', '',
+             f'![{NAME} vs E005d](plots/{a.plot.name})', '']
     lines += [f'## Prompt and order checks, {cw} ({len(cwin)} checkpoints, paired per sample)', '']
     lines += fmt_check_rows(crows) if crows else ['Pending.']
     lines += ['', '## Benchmark (val, EMA weights, CFG 2.5)', '']
@@ -227,7 +240,7 @@ def main():
     lines += bench_rows(bs) if bs else ['No common evaluated checkpoint yet (first at 50k).']
     tb, tc = bench(B, 'test', 'ema', 'cfg2.5', 200_000), bench(C, 'test', 'ema', 'cfg2.5', 200_000)
     if tb and tc:
-        lines += ['', '## Test split at 200k (EMA, 20 reps)', '', '| Metric | E005d (s=1) | E006 (s=5) | Δ [95% CI] |', '|---|---|---|---|']
+        lines += ['', '## Test split at 200k (EMA, 20 reps)', '', f'| Metric | E005d (s=1) | {LABEL["E005d"]} | Δ [95% CI] |', '|---|---|---|---|']
         for key, (label, get, _) in METRICS.items():
             d, lo, hi = boot_diff(get(tc), get(tb))
             lines.append(f'| {label} | {np.mean(get(tb)):.3f} | {np.mean(get(tc)):.3f} | {d:+.3f} [{lo:+.3f}, {hi:+.3f}] |')
@@ -236,32 +249,40 @@ def main():
     if win_ok:
         g = {r['key']: r for r in win}
         v = lambda r: f"{r['d']:+.3f} [{r['lo']:+.3f}, {r['hi']:+.3f}] → {r['verdict']}"
-        lines += [f"- FID lower by ≥ 10% (≤ {0.9 * g['fid']['a']:.3f}): {v(g['fid'])}",
-                  f"- R@3 about equal or better: {v(g['r3'])}", f"- TMR about equal or better: {v(g['tmr'])}",
-                  f"- Jerk not worse: {v(g['jerk'])}", f"- Foot sliding about equal: {v(g['slide'])}"]
+        if NAME == 'E006':
+            lines += [f"- FID lower by ≥ 10% (≤ {0.9 * g['fid']['a']:.3f}): {v(g['fid'])}",
+                      f"- R@3 about equal or better: {v(g['r3'])}", f"- TMR about equal or better: {v(g['tmr'])}",
+                      f"- Jerk not worse: {v(g['jerk'])}", f"- Foot sliding about equal: {v(g['slide'])}"]
+        else:   # E006c (s=2.5): spec docs/superpowers/specs/2026-12-20-e006c-noise-scale-2.5-design.md
+            lines += [f"- FID lower than E005d beyond the CI, about 0.27-0.29 (E006: 0.253): {v(g['fid'])}",
+                      f"- R@3 not worse: {v(g['r3'])}", f"- TMR about equal or better: {v(g['tmr'])}",
+                      f"- Jerk not worse: {v(g['jerk'])}",
+                      f"- Foot sliding at most +0.5 cm/s over E005d (E006: +0.97): {v(g['slide'])}"]
     else:
         lines.append('- Benchmark predictions: pending (window 170k–200k).')
     if crows:
-        lines += [f"- Checks about equal (±5 points), {cw}: prompts {crows[0][3]:+.1%} [{crows[0][4]:+.1%}, {crows[0][5]:+.1%}], "
+        pred = 'about equal (±5 points)' if NAME == 'E006' else "better than E005d, by less than E006's +8 points"
+        lines += [f"- Checks {pred}, {cw}: prompts {crows[0][3]:+.1%} [{crows[0][4]:+.1%}, {crows[0][5]:+.1%}], "
                   f"order {crows[1][3]:+.1%} [{crows[1][4]:+.1%}, {crows[1][5]:+.1%}]; "
                   f"jerk (checks) {crows[4][3]:+.1f} [{crows[4][4]:+.1f}, {crows[4][5]:+.1f}]"]
     if win_ok and final_checks:
         g = {r['key']: r for r in win}
         better = g['fid']['hi'] < 0 or g['r3']['lo'] > 0 or g['tmr']['lo'] > 0
         worse = (g['fid']['lo'] > 0 or g['r3']['hi'] < 0 or g['tmr']['hi'] < 0 or g['jerk']['lo'] > 0
-                 or crows[0][5] < 0 or crows[1][5] < 0 or crows[4][4] > 0)
-        lines.append(f"\n**Decision rule** (adopt s=5 only if clearly better on FID, R@3 or TMR beyond "
-                     f"the CI and nothing worse beyond its CI, incl. the pooled checks and jerk): "
-                     f"**{'adopt s=5 (E006)' if better and not worse else 'keep s=1 (E005d)'}** "
+                 or crows[0][5] < 0 or crows[1][5] < 0 or crows[4][4] > 0 or (a.slide_rule and g['slide']['lo'] > 0))
+        incl = 'the pooled checks, jerk and foot sliding' if a.slide_rule else 'the pooled checks and jerk'
+        lines.append(f"\n**Decision rule** (adopt s={S} only if clearly better on FID, R@3 or TMR beyond "
+                     f"the CI and nothing worse beyond its CI, incl. {incl}): "
+                     f"**{f'adopt s={S} ({NAME})' if better and not worse else 'keep s=1 (E005d)'}** "
                      f"(clearly better: {'yes' if better else 'no'}; anything worse: {'yes' if worse else 'no'}).")
     else:
         lines.append('\n**Decision rule:** pending until the 170k–200k window is complete (interim numbers above).')
     lines += ['', '## Checks at every 5k step', ''] + (step_rows(cs) if cs else ['None yet.'])
     lines += ['', '**Caveats:** one seed per run; TMR shares training data with the evaluator; only 2 of the 12 order '
                   'checks are validated on real motions; the training/held-out losses are data-space x0 MSE but at a '
-                  '25x lower SNR per timestep, so they are not comparable between the runs (higher for s=5 by design).']
+                  f'{snr}x lower SNR per timestep, so they are not comparable between the runs (higher for s={S} by design).']
     a.out.write_text('\n'.join(lines) + '\n')
-    plot(ROOT / 'experiments/noise_scale/plots/compare.png', cs, bs)
+    plot(a.plot, cs, bs)
     print(f'wrote {a.out} ({status}; {len(cs)} paired check steps, {len(bs)} benchmark steps)')
 
 
